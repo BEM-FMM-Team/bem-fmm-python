@@ -15,6 +15,8 @@ GUI
   meaning. For TMS, **Show outside the head** controls whether the coil's
   primary field is drawn. Slice ranges and log scaling are applied when
   drawing, so changing the display does not require recomputing the slices.
+- The Slices tab also selects log or linear scale, the log factor, and an
+  automatic or manual field range shared by all slices.
 - The window is explicitly in TMS or TES mode. The mode is switched from the
   toolbar or the Mode menu (Ctrl+1, Ctrl+2) and shown in the window title, the
   status bar and the name of the second tab. The run button says what it runs.
