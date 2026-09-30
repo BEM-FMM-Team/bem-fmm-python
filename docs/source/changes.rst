@@ -141,6 +141,8 @@ Library
 
 Run scripts
 
+- The Nix dev shell uses Python 3.14 and sets up ``.venv`` from
+  ``pyproject.toml``. ``nix fmt`` runs black, isort and nixfmt.
 - ``run.bat`` and ``run.command`` install uv with its official installer when
   it is missing and let uv provide Python 3.13, so no Python has to be
   installed first. Without uv they use an installed Python 3.11 or newer.
