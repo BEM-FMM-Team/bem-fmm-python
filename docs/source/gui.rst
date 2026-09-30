@@ -311,6 +311,8 @@ The tabs on the right:
   - **Range**: with **Auto** each slice uses the range of the field on the
     tissue the slices were computed for. Untick it to set the lowest and
     highest value in V/m for all slices at once, which makes them comparable.
+- **Distribution**: histogram of the quantity and tissue picked in the Results
+  tab, with the median and 99th percentile.
 - **Electrodes**: TES only, the current of every electrode.
 
 Every plot has the matplotlib toolbar: home, back and forward, pan, zoom,
