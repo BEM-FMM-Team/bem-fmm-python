@@ -11,6 +11,10 @@ GUI
   ``bemfmm gui --mode tes``. ``bemfmm tdcs`` and ``--mode tdcs`` remain
   available for compatibility; setups and results keep the ``tdcs`` key so
   older files still open.
+- Slices leave the air around the head black for TES, where the field has no
+  meaning. For TMS, **Show outside the head** controls whether the coil's
+  primary field is drawn. Slice ranges and log scaling are applied when
+  drawing, so changing the display does not require recomputing the slices.
 - The window is explicitly in TMS or TES mode. The mode is switched from the
   toolbar or the Mode menu (Ctrl+1, Ctrl+2) and shown in the window title, the
   status bar and the name of the second tab. The run button says what it runs.
