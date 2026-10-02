@@ -26,6 +26,10 @@ GUI
   drawing, so changing the display does not require recomputing the slices.
 - The Slices tab also selects log or linear scale, the log factor, and an
   automatic or manual field range shared by all slices.
+- Fixed: slices could show a band across the head where the field was hidden
+  inside and drawn outside it when a plane crossed mesh vertices. Tissue
+  outlines now sit exactly on the slice plane, and tilted planes keep the same
+  orientation as the nearest axis plane regardless of the normal direction.
 - The window is explicitly in TMS or TES mode. The mode is switched from the
   toolbar or the Mode menu (Ctrl+1, Ctrl+2) and shown in the window title, the
   status bar and the name of the second tab. The run button says what it runs.
