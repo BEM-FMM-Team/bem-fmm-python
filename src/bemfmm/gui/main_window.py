@@ -128,7 +128,7 @@ NO_3D_MESSAGE = (
 
 VIEWER_KEYS = """Left click        select a coil or electrode
 Drag an item      move it over the surface
-Left drag         turntable rotate (horizontal: azimuth, vertical: elevation)
+Left drag         turntable rotate around the head (horizontal: azimuth, vertical: elevation)
 Shift + left drag constrain rotation to the dominant axis
 Middle drag       pan
 Right drag        zoom
