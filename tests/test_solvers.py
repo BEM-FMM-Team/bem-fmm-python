@@ -26,8 +26,8 @@ from bemfmm.solvers.common import check_solution, nearest_neighbors
 
 RTOL = 1e-6
 
-# the references were made with 32 potential integrals, the default is higher
-TDCS_OPTIONS = tdcs.TDCSOptions(num_neighbors_p=32)
+# the references were made with 4 neighbors and 32 potential integrals
+TDCS_OPTIONS = tdcs.TDCSOptions(num_neighbors=4, num_neighbors_p=32)
 TDCS_FACETS = [807, 807, 465]
 TDCS_CURRENTS = [
     5.784083124298517e-3,
@@ -95,7 +95,7 @@ def test_tdcs_gauss(sphere):
         Electrode("E1", [0, 0, -0.042], 0.008, -1.0),
         Electrode("E2", [0.042, 0, 0], 0.006, 0.5),
     ]
-    options = tdcs.TDCSOptions(num_neighbors_p=32, gauss=7)
+    options = tdcs.TDCSOptions(num_neighbors=4, num_neighbors_p=32, gauss=7)
     result = tdcs.solve(sphere, electrodes, options)
     currents = np.array([e["current"] for e in result.info["electrodes"]])
 
