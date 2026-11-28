@@ -1268,10 +1268,11 @@ class Ui_MainWindow(object):
             1, QFormLayout.ItemRole.LabelRole, self.resultTissueLabel
         )
 
-        self.resultTissue = QComboBox(self.showGroup)
-        self.resultTissue.setObjectName("resultTissue")
+        self.resultTissues = QListWidget(self.showGroup)
+        self.resultTissues.setObjectName("resultTissues")
+        self.resultTissues.setMaximumSize(QSize(16777215, 140))
 
-        self.showLayout.setWidget(1, QFormLayout.ItemRole.FieldRole, self.resultTissue)
+        self.showLayout.setWidget(1, QFormLayout.ItemRole.FieldRole, self.resultTissues)
 
         self.resultColormapLabel = QLabel(self.showGroup)
         self.resultColormapLabel.setObjectName("resultColormapLabel")
@@ -2488,7 +2489,7 @@ class Ui_MainWindow(object):
             QCoreApplication.translate("MainWindow", "Quantity", None)
         )
         self.resultTissueLabel.setText(
-            QCoreApplication.translate("MainWindow", "Tissue", None)
+            QCoreApplication.translate("MainWindow", "Tissues", None)
         )
         self.resultColormapLabel.setText(
             QCoreApplication.translate("MainWindow", "Colormap", None)

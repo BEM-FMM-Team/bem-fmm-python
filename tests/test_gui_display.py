@@ -4,6 +4,7 @@ from bemfmm.gui.field_display import (
     AUTO_COLOR_PERCENTILES,
     charge_density_display_scale,
     percentile_color_limits,
+    selected_result_facets,
 )
 
 
@@ -37,3 +38,27 @@ def test_manual_percentile_color_limits():
     low, high = percentile_color_limits(np.arange(100), 10, 90)
 
     np.testing.assert_allclose([low, high], [9.9, 89.1])
+
+
+def test_selected_result_facets_combines_checked_tissues():
+    class Result:
+        t = np.zeros((4, 3), dtype=int)
+        tissue_facets = {
+            "skin": np.array([True, False, False, False]),
+            "gm": np.array([False, True, False, False]),
+            "wm": np.array([False, False, True, False]),
+        }
+
+        def facets(self, tissue):
+            return self.tissue_facets[tissue]
+
+    facets = selected_result_facets(Result(), ["gm", "wm"])
+
+    np.testing.assert_array_equal(facets, [False, True, True, False])
+
+
+def test_selected_result_facets_is_empty_when_none_checked():
+    class Result:
+        t = np.zeros((1, 3), dtype=int)
+
+    assert selected_result_facets(Result(), []) is None

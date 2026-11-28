@@ -34,3 +34,12 @@ def charge_density_display_scale(values):
 
 def percentile_color_limits(values, lower, upper):
     return np.percentile(values, [lower, upper])
+
+
+def selected_result_facets(result, tissues):
+    if not tissues:
+        return None
+    facets = np.zeros(len(result.t), dtype=bool)
+    for tissue in tissues:
+        facets |= result.facets(tissue)
+    return facets
