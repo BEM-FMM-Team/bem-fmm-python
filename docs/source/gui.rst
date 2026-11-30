@@ -17,7 +17,7 @@ Projects
 
 The program works in a project: a folder with a head model, its setups and its
 runs (see :doc:`files`). At start it asks which one to open: the bundled
-default head, three layer sphere, and Sim4Life 40-tissue head; the recent
+default head, four-layer sphere, and Sim4Life 40-tissue head; the recent
 projects (the last one selected), **Open folder...** for any other and **New
 from surfaces...** to make one. Untick **Ask at startup** to open the last
 project directly, File > Open project brings the dialog back. ``--project``,
@@ -89,6 +89,14 @@ its surface changed by more than 5 mm.
 For models with shared interfaces, including the Sim4Life 40-tissue preset, the
 outside value is used only when a facet has no matching neighboring tissue
 surface; shared-face conductivities come from the two tissue entries.
+
+Choose **View > Show normal orientation** to color faces by the sign of their
+normal dotted with the radial direction from the origin. Outward faces are
+light orange and inward faces are pink. Use **Display** to show one shell at a
+time when inspecting nested models.
+
+Choose **View > Show triangle edges** to overlay each visible surface's
+triangle edges. It can be combined with the normal-orientation colors.
 
 Coils tab (TMS)
 ---------------

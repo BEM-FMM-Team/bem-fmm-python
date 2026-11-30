@@ -328,7 +328,7 @@ def sphere(
     plot: bool = True,
     progress: bool = typer.Option(False, hidden=True),
 ):
-    """Three layer sphere in a uniform field, a check of the charge engine."""
+    """Four-tissue sphere in a uniform field, a check of the charge engine."""
     if plot:
         softgl.setup()
     from bemfmm.model import HeadModel, sphere_index

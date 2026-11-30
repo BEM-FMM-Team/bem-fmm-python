@@ -12,6 +12,8 @@ from bemfmm.mesh import (
     mesh_imprint,
     mesh_neighbors,
     mesh_normals,
+    mesh_orient_radial,
+    mesh_radial_alignment,
     mesh_taubin_smooth_nonmanifold,
 )
 from bemfmm.model import (
@@ -26,11 +28,44 @@ from bemfmm.model import (
 from bemfmm.scene import Scene
 
 
+def test_sphere_generator_orients_faces_outward():
+    points = np.array(
+        [
+            [1.0, 0, 0],
+            [-1, 0, 0],
+            [0, 1, 0],
+            [0, -1, 0],
+            [0, 0, 1],
+            [0, 0, -1],
+        ]
+    )
+    faces = np.array(
+        [
+            [0, 2, 4],
+            [2, 1, 4],
+            [1, 3, 4],
+            [3, 0, 4],
+            [2, 0, 5],
+            [1, 2, 5],
+            [3, 1, 5],
+            [0, 3, 5],
+        ]
+    )
+    outward = mesh_orient_radial(points, faces[:, [0, 2, 1]])
+    assert np.all(mesh_radial_alignment(points, outward) > 0)
+
+    inconsistent = faces.copy()
+    inconsistent[0] = inconsistent[0, [0, 2, 1]]
+    with pytest.raises(ValueError, match="consistent orientation"):
+        mesh_orient_radial(points, inconsistent)
+
+
 def test_sphere_model(sphere):
-    assert sphere.names == ["skin", "bone", "gm", "wm"]
-    assert sphere.num_facets == 4 * 20 * 4**4
-    assert sphere.outside == ["FreeSpace", "skin", "bone", "gm"]
-    np.testing.assert_allclose(sphere.condouter, [0.0, 0.465, 0.01, 0.275])
+    assert sphere.names == ["skin", "bone", "csf", "brain"]
+    assert sphere.num_facets == 4 * 20 * 4**6
+    assert sphere.outside == ["FreeSpace", "skin", "bone", "csf"]
+    np.testing.assert_allclose(sphere.condouter, [0.0, 0.33, 1.79, 0.01])
+    np.testing.assert_allclose(sphere.condinner, [0.33, 1.79, 0.01, 0.33])
 
     for name, radius in zip(sphere.names, (42e-3, 36e-3, 28e-3, 25e-3)):
         P, t = sphere.surface(name)
@@ -39,6 +74,41 @@ def test_sphere_model(sphere):
         normals = mesh_normals(P, t)
         center = P[t].mean(axis=1)
         assert np.all(np.sum(normals * center, axis=1) > 0)
+
+    face_centers = sphere.P[sphere.t].mean(axis=1)
+    assert np.all(np.einsum("ij,ij->i", sphere.normals, face_centers) > 0)
+
+
+def test_sphere_mesh_is_close_to_uniform(sphere):
+    points, faces = sphere.surface("skin")
+    triangles = points[faces]
+    areas = (
+        np.linalg.norm(
+            np.cross(
+                triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]
+            ),
+            axis=1,
+        )
+        / 2
+    )
+    edges = np.unique(
+        np.sort(
+            np.vstack((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]])),
+            axis=1,
+        ),
+        axis=0,
+    )
+    edge_lengths = np.linalg.norm(points[edges[:, 0]] - points[edges[:, 1]], axis=1)
+    quality = (
+        4
+        * np.sqrt(3)
+        * areas
+        / np.sum(np.square(np.roll(triangles, -1, axis=1) - triangles), axis=(1, 2))
+    )
+
+    assert np.std(areas) / np.mean(areas) < 0.08
+    assert np.std(edge_lengths) / np.mean(edge_lengths) < 0.06
+    assert quality.min() > 0.97
 
 
 def test_model_load_applies_smoothing_option():
@@ -66,14 +136,14 @@ def test_index_roundtrip(tmp_path):
 def test_index_problems():
     shells = read_index(sphere_index())
     shells["bone"] = (0.01, "scalp", shells["bone"][2])
-    shells["gm"] = (-0.1, "bone", shells["gm"][2])
+    shells["csf"] = (-0.1, "bone", shells["csf"][2])
     problems = check_shells(shells)
     assert any("scalp" in p for p in problems)
-    assert any("gm cannot have a negative conductivity" in p for p in problems)
+    assert any("csf cannot have a negative conductivity" in p for p in problems)
 
     # an air cavity is a tissue too
     shells = read_index(sphere_index())
-    shells["wm"] = (0.0, "gm", shells["wm"][2])
+    shells["brain"] = (0.0, "csf", shells["brain"][2])
     assert check_shells(shells) == []
 
 
@@ -202,7 +272,7 @@ def test_contrast_between_insulators():
 
 def test_touching_shells(sphere, tmp_path):
     skin = read_index(sphere_index())["skin"][2]
-    shells = {"skin": (0.465, "FreeSpace", skin), "inner": (0.3, "skin", skin)}
+    shells = {"skin": (0.33, "FreeSpace", skin), "inner": (0.3, "skin", skin)}
     write_index(tmp_path / "tissue_index.yaml", shells)
     with pytest.raises(
         ValueError, match=f"{len(sphere.t) // 4} facets of skin and inner"
