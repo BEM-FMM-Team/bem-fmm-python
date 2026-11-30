@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDoubleSpinBox,
     QFileDialog,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
     QListWidgetItem,
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
     QSlider,
     QStyle,
     QTableWidgetItem,
+    QWidget,
 )
 
 from bemfmm.coils import (
@@ -64,6 +66,7 @@ from .field_display import (
     AUTO_COLOR_PERCENTILES,
     charge_density_display_scale,
     percentile_color_limits,
+    selected_result_values,
 )
 from .plots import PlotPanel
 from .settings import Settings
@@ -218,6 +221,7 @@ class MainWindow(QMainWindow):
         self.solver_settings = {m: p["Default"] for m, p in SOLVER_PRESETS.items()}
         self.field_drawn = False
         self.result_tissue = "gm"  # tissue results open on, the last one picked
+        self.result_tissue_controls = {}
         self.solver_mode = None  # mode the solver boxes currently hold
 
         if no_3d:
@@ -498,7 +502,6 @@ class MainWindow(QMainWindow):
 
         # results
         ui.resultField.currentIndexChanged.connect(self.result_selection_changed)
-        ui.resultTissue.currentIndexChanged.connect(self.result_selection_changed)
         ui.resultColormap.currentIndexChanged.connect(self.update_result_view)
         ui.autoRange.toggled.connect(self.auto_range_toggled)
         ui.rangeLowPercentile.valueChanged.connect(self.range_percentile_changed)
@@ -2176,14 +2179,46 @@ class MainWindow(QMainWindow):
                 if name == "c":
                     _, unit = charge_density_display_scale(result.fields[name] * eps0)
                 ui.resultField.addItem(f"{label} ({unit})", name)
-        ui.resultTissue.clear()
-        ui.resultTissue.addItems(result.tissues)
-        for tissue in (self.result_tissue, "gm", "Cerebrum_grey_matter"):
-            if tissue in result.tissues:
-                ui.resultTissue.setCurrentText(tissue)
-                break
-        else:
-            ui.resultTissue.setCurrentIndex(len(result.tissues) - 1)
+        ui.resultTissues.clear()
+        self.result_tissue_controls = {}
+        selected_tissue = next(
+            (
+                tissue
+                for tissue in (self.result_tissue, "gm", "Cerebrum_grey_matter")
+                if tissue in result.tissues
+            ),
+            result.tissues[-1] if result.tissues else None,
+        )
+        for tissue in result.tissues:
+            row = QWidget(ui.resultTissues)
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(2, 0, 2, 0)
+            checkbox = QCheckBox(tissue, row)
+            checkbox.setChecked(tissue == selected_tissue)
+            slider = QSlider(Qt.Orientation.Horizontal, row)
+            slider.setRange(0, 100)
+            slider.setValue(100)
+            slider.setToolTip(f"Opacity for {tissue}")
+            opacity_label = QLabel("100%", row)
+            opacity_label.setAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
+            opacity_label.setFixedWidth(36)
+            row_layout.addWidget(checkbox)
+            row_layout.addWidget(slider, 1)
+            row_layout.addWidget(opacity_label)
+            item = QListWidgetItem()
+            item.setSizeHint(row.sizeHint())
+            ui.resultTissues.addItem(item)
+            ui.resultTissues.setItemWidget(item, row)
+            self.result_tissue_controls[tissue] = (checkbox, slider)
+            checkbox.toggled.connect(
+                lambda checked, name=tissue: self.result_tissue_toggled(name, checked)
+            )
+            slider.valueChanged.connect(
+                lambda value, label=opacity_label: label.setText(f"{value}%")
+            )
+            slider.valueChanged.connect(self.update_result_view)
         self.updating = False
 
         electrodes = info.get("electrodes", [])
@@ -2252,7 +2287,8 @@ class MainWindow(QMainWindow):
             label.setText("-")
         self.updating = True
         ui.resultField.clear()
-        ui.resultTissue.clear()
+        ui.resultTissues.clear()
+        self.result_tissue_controls = {}
         self.updating = False
         ui.rangeLowValue.setText("")
         ui.rangeHighValue.setText("")
@@ -2280,10 +2316,12 @@ class MainWindow(QMainWindow):
 
     def result_values(self):
         name = self.ui.resultField.currentData()
-        tissue = self.ui.resultTissue.currentText()
-        if self.result is None or name is None or not tissue:
+        tissues = self.selected_result_tissues()
+        if self.result is None or name is None:
             return None, None, None
-        values = self.result.on(name, tissue)
+        values = selected_result_values(self.result, name, tissues)
+        if values is None:
+            return None, None, None
         unit = FIELD_LABELS[name][1]
         if name == "c":
             # c is normalized by eps0; display the physical charge density.
@@ -2291,12 +2329,33 @@ class MainWindow(QMainWindow):
             values = values * eps0 * scale
         return name, values, unit
 
+    def selected_result_tissues(self):
+        return [
+            tissue
+            for tissue, (checkbox, _) in self.result_tissue_controls.items()
+            if checkbox.isChecked()
+        ]
+
+    def result_tissue_toggled(self, tissue, checked):
+        if checked:
+            self.result_tissue = tissue
+        else:
+            tissues = self.selected_result_tissues()
+            if tissues and self.result_tissue == tissue:
+                self.result_tissue = tissues[0]
+        self.result_selection_changed()
+
     def result_selection_changed(self):
         if self.updating:
             return
-        self.result_tissue = self.ui.resultTissue.currentText()
+        tissues = self.selected_result_tissues()
+        if tissues and self.result_tissue not in tissues:
+            self.result_tissue = tissues[0]
         name, values, unit = self.result_values()
         if values is None:
+            self.ui.rangeLowValue.clear()
+            self.ui.rangeHighValue.clear()
+            self.update_result_view()
             return
         label, _ = FIELD_LABELS[name]
         self.ui.resultField.setItemText(
@@ -2340,9 +2399,31 @@ class MainWindow(QMainWindow):
             return
         name, values, unit = self.result_values()
         if values is None:
+            if self.field_drawn:
+                self.viewport.clear_field()
+                self.apply_display()
+                self.field_drawn = False
+                self.show_items()
             return
         label, _ = FIELD_LABELS[name]
-        tissue = self.ui.resultTissue.currentText()
+        tissues = self.selected_result_tissues()
+        field_data = []
+        scale = 1.0
+        if name == "c":
+            scale = (
+                eps0 * charge_density_display_scale(self.result.fields[name] * eps0)[0]
+            )
+        for tissue in tissues:
+            tissue_values = self.result.on(name, tissue)
+            if name == "c":
+                tissue_values = tissue_values * scale
+            field_data.append(
+                (
+                    self.result.triangles(tissue),
+                    tissue_values,
+                    self.result_tissue_controls[tissue][1].value() / 100,
+                )
+            )
         with busy():
             low, high = percentile_color_limits(
                 values,
@@ -2351,8 +2432,7 @@ class MainWindow(QMainWindow):
             )
             self.viewport.show_field(
                 self.result.P,
-                self.result.triangles(tissue),
-                values,
+                field_data,
                 self.ui.resultColormap.currentText(),
                 low,
                 high,
@@ -2360,7 +2440,8 @@ class MainWindow(QMainWindow):
             )
         self.field_drawn = True
         self.show_items()
-        self.statusBar().showMessage(f"{label} on {tissue}", 5000)
+        tissue_label = tissues[0] if len(tissues) == 1 else f"{len(tissues)} tissues"
+        self.statusBar().showMessage(f"{label} on {tissue_label}", 5000)
 
     def show_items(self, *_):
         # the coils or electrodes of the mode, over a result only when asked

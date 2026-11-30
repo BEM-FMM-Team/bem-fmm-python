@@ -4,6 +4,7 @@ from bemfmm.gui.field_display import (
     AUTO_COLOR_PERCENTILES,
     charge_density_display_scale,
     percentile_color_limits,
+    selected_result_values,
 )
 
 
@@ -37,3 +38,26 @@ def test_manual_percentile_color_limits():
     low, high = percentile_color_limits(np.arange(100), 10, 90)
 
     np.testing.assert_allclose([low, high], [9.9, 89.1])
+
+
+def test_selected_result_values_combines_checked_tissues():
+    class Result:
+        tissue_values = {
+            "gm": np.array([1.0, 2.0]),
+            "wm": np.array([3.0]),
+        }
+
+        def on(self, name, tissue):
+            return self.tissue_values[tissue]
+
+    values = selected_result_values(Result(), "E", ["gm", "wm"])
+
+    np.testing.assert_array_equal(values, [1.0, 2.0, 3.0])
+
+
+def test_selected_result_values_is_empty_when_none_checked():
+    class Result:
+        def on(self, name, tissue):
+            raise AssertionError("no tissues were selected")
+
+    assert selected_result_values(Result(), "E", []) is None
