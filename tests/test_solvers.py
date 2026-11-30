@@ -28,22 +28,26 @@ RTOL = 1e-6
 
 # the references were made with 32 potential integrals, the default is higher
 TDCS_OPTIONS = tdcs.TDCSOptions(num_neighbors_p=32)
-TDCS_FACETS = [240, 240, 18]
-TDCS_CURRENTS = [5.835232033540465e-3, -8.143583089190842e-3, 2.315855148958199e-3]
-UNIFORM_NORM_C = 82.7741895073473
+TDCS_FACETS = [58, 58, 46]
+TDCS_CURRENTS = [
+    5.784083124298517e-3,
+    -8.047406561095137e-3,
+    2.263741585712997e-3,
+]
+UNIFORM_NORM_C = 118.610324092004
 
 
 def test_tms_default_coil(sphere, tmp_path):
     result = tms.solve(sphere, [default_coil()])
     c, Emag, En = result.fields["c"], result.fields["Emag"], result.fields["En"]
 
-    np.testing.assert_allclose(np.linalg.norm(c), 1542.9409781775328, rtol=RTOL)
-    np.testing.assert_allclose(Emag.max(), 25.703409366829035, rtol=RTOL)
+    np.testing.assert_allclose(np.linalg.norm(c), 2102.984243520369, rtol=RTOL)
+    np.testing.assert_allclose(Emag.max(), 25.382639671233477, rtol=RTOL)
     np.testing.assert_allclose(
-        Emag[sphere.facets("gm")].max(), 11.29558799625568, rtol=RTOL
+        Emag[sphere.facets("gm")].max(), 11.175536985859257, rtol=RTOL
     )
     np.testing.assert_allclose(
-        En[sphere.facets("gm")].sum(), 59.498905148077256, rtol=RTOL
+        En[sphere.facets("gm")].sum(), 25.638729021230347, rtol=RTOL
     )
     # nothing flows into the air
     assert np.all(result.fields["Jn"][sphere.facets("skin")] == 0)

@@ -28,7 +28,7 @@ from bemfmm.scene import Scene
 
 def test_sphere_model(sphere):
     assert sphere.names == ["skin", "bone", "gm", "wm"]
-    assert sphere.num_facets == 4 * 3360
+    assert sphere.num_facets == 4 * 20 * 4**4
     assert sphere.outside == ["FreeSpace", "skin", "bone", "gm"]
     np.testing.assert_allclose(sphere.condouter, [0.0, 0.465, 0.01, 0.275])
 
@@ -200,11 +200,13 @@ def test_contrast_between_insulators():
     np.testing.assert_array_equal(facet_contrast(condin, condout), [1, -1, 0])
 
 
-def test_touching_shells(tmp_path):
+def test_touching_shells(sphere, tmp_path):
     skin = read_index(sphere_index())["skin"][2]
     shells = {"skin": (0.465, "FreeSpace", skin), "inner": (0.3, "skin", skin)}
     write_index(tmp_path / "tissue_index.yaml", shells)
-    with pytest.raises(ValueError, match="3360 facets of skin and inner"):
+    with pytest.raises(
+        ValueError, match=f"{len(sphere.t) // 4} facets of skin and inner"
+    ):
         HeadModel.load(tmp_path / "tissue_index.yaml", verbose=False)
 
 
