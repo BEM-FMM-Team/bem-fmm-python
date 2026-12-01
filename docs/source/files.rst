@@ -129,7 +129,9 @@ A ``.json`` file written by the gui (File > Save setup) and read by
       ],
       "electrodes": [
         {"name": "E0", "center": [0.0, 0.0, 0.042], "normal": [0.0, 0.0, 1.0],
-         "radius": 0.008, "voltage": 1.0}
+         "radius": 0.008, "voltage": 1.0,
+         "shape": {"name": "Custom", "vertices":
+           [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]}
       ]
     }
 
@@ -143,6 +145,15 @@ another computer, opens the bundled model installed here. ``mode`` is the kind o
 surface the coils and electrodes sit on, both may be missing in older setups.
 ``planes`` are the slice planes, each a normal and a point on it. Setups before
 version 2 stored the x, y, z of the three axis planes, they still open.
+``shape`` is optional and stores a normalized two-dimensional polygon outline;
+setups without it continue to open as circles. ``radius`` remains the size for
+built-in and legacy shapes; custom polygons store their base size with the
+shape. New setups store ``scale_x`` and ``scale_y`` (multipliers, default 1)
+and ``rotation_deg`` (the in-plane angle, default 0). Older setups with a
+uniform ``scale`` use that value for both axes; setups without scale or
+rotation retain their original size and orientation. Regular custom polygons
+store their side count, corner settings, width, height and unscaled radius with
+the shape.
 Coils are stored by type and parameters and rebuilt when the setup is read, a
 ``template`` coil stores the path of its ``.mat`` file.
 

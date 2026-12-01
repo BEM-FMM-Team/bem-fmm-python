@@ -155,11 +155,28 @@ Electrodes tab (TES)
   set in Settings) and can be changed to any tissue. Changing it moves the
   existing electrodes onto the new surface.
 - **Add electrode** waits for a click on the placement surface, then adds a
-  disk electrode there; press **Esc** to cancel. New ones alternate between
-  +1 V and -1 V. The 3D view draws the skin facets the solver will imprint for
-  it, so on curved or folded skin it shows the exact patch that carries current.
-- **Selected electrode**: position (snapped to the surface), radius in mm and
-  voltage. Drag it in the 3D view like a coil.
+  circle electrode there; press **Esc** to cancel. New ones alternate between
+  +1 V and -1 V. Select an electrode's **Footprint** from the built-in shapes
+  (including heart and star) or saved custom polygons. **Design...** opens a
+  separate polygon editor; custom shapes are saved to the user's personal
+  library and are available in later setups. Self-intersecting outlines are
+  rejected. The 3D view draws the skin facets the solver will imprint for it,
+  so on curved or folded skin it shows the exact patch that carries current.
+- **Selected electrode**: position (snapped to the surface), footprint scale
+  radius in mm, independent **Scale X (%)** and **Scale Y (%)**, in-plane
+  **Rotation (deg)** and voltage.
+  The radius control applies to built-in presets; custom polygon dimensions
+  come from the designer. Scale and rotation are always available outside the
+  designer. Drag the electrode in the 3D view like a coil.
+
+The separate polygon designer creates regular polygons with 3-64 sides. Set
+width and height in millimetres, and optionally round the corners with a
+specified radius. The custom shape's dimensions are scaled and rotated by the
+selected-electrode controls in the main window, where different X and Y scales
+can also turn a circle into an ellipse. New shapes default to a
+width and height equal to 10% of the smallest active-surface span, clamped to
+5-10 mm. Designer dimensions in millimetres are converted to the model's
+metre-based coordinates for preview and solving.
 
 A run needs at least two electrodes at different voltages, the current enters
 through some and leaves through the others. The Solve tab says what is missing

@@ -9,6 +9,12 @@ from fmm3dpy import lfmm3d as _lfmm3d
 _STDOUT_LOCK = RLock()
 
 
+def _native_c_runtime():
+    if os.name == "nt":
+        return ctypes.CDLL("ucrtbase.dll")
+    return ctypes.CDLL(None)
+
+
 def _write_all(fd, data):
     remaining = memoryview(data)
     while remaining:
@@ -20,7 +26,7 @@ def _write_all(fd, data):
 
 def _flush_native_output():
     try:
-        flush = ctypes.CDLL(None).fflush
+        flush = _native_c_runtime().fflush
     except (AttributeError, OSError):
         return
     flush.argtypes = [ctypes.c_void_p]

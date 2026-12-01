@@ -20,6 +20,7 @@ dependencies = [
     "numpy==2.4.4",
     "vedo==2026.6.1",
     "scipy==1.17.1",
+    "shapely>=2.1",
     "matplotlib",
     "joblib==1.5.3",
     "scikit-learn==1.9.0",

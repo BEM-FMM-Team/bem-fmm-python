@@ -4,7 +4,7 @@ import pytest
 
 import bemfmm.charge.fmm3d as fmm3d
 
-_printf = ctypes.CDLL(None).printf
+_printf = fmm3d._native_c_runtime().printf
 _printf.argtypes = [ctypes.c_char_p]
 _printf.restype = ctypes.c_int
 

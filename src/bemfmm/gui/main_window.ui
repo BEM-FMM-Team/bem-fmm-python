@@ -795,23 +795,77 @@
                  </layout>
                 </item>
                 <item row="1" column="0">
+                 <widget class="QLabel" name="electrodeShapeLabel">
+                  <property name="text">
+                   <string>Footprint</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="1" column="1">
+                 <layout class="QHBoxLayout" name="electrodeShapeLayout">
+                  <item>
+                   <widget class="QComboBox" name="electrodeShape"/>
+                  </item>
+                  <item>
+                   <widget class="QPushButton" name="designElectrodeShape">
+                    <property name="text">
+                     <string>Design...</string>
+                    </property>
+                    <property name="toolTip">
+                     <string>Create or edit a reusable custom polygon footprint</string>
+                    </property>
+                   </widget>
+                  </item>
+                 </layout>
+                </item>
+                <item row="2" column="0">
                  <widget class="QLabel" name="electrodeRadiusLabel">
                   <property name="text">
                    <string>Radius (mm)</string>
                   </property>
                  </widget>
                 </item>
-                <item row="1" column="1">
+                <item row="2" column="1">
                  <widget class="QDoubleSpinBox" name="electrodeRadius"/>
                 </item>
-                <item row="2" column="0">
+                <item row="3" column="0">
+                 <widget class="QLabel" name="electrodeScaleXLabel">
+                  <property name="text">
+                   <string>Scale X (%)</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="3" column="1">
+                 <widget class="QDoubleSpinBox" name="electrodeScaleX"/>
+                </item>
+                <item row="4" column="0">
+                 <widget class="QLabel" name="electrodeScaleYLabel">
+                  <property name="text">
+                   <string>Scale Y (%)</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="4" column="1">
+                 <widget class="QDoubleSpinBox" name="electrodeScaleY"/>
+                </item>
+                <item row="5" column="0">
+                 <widget class="QLabel" name="electrodeRotationLabel">
+                  <property name="text">
+                   <string>Rotation (deg)</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="5" column="1">
+                 <widget class="QDoubleSpinBox" name="electrodeRotation"/>
+                </item>
+                <item row="6" column="0">
                  <widget class="QLabel" name="electrodeVoltageLabel">
                   <property name="text">
                    <string>Voltage (V)</string>
                   </property>
                  </widget>
                 </item>
-                <item row="2" column="1">
+                <item row="6" column="1">
                  <widget class="QDoubleSpinBox" name="electrodeVoltage"/>
                 </item>
                </layout>

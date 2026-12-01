@@ -734,32 +734,97 @@ class Ui_MainWindow(object):
             0, QFormLayout.ItemRole.FieldRole, self.electrodePositionLayout
         )
 
+        self.electrodeShapeLabel = QLabel(self.electrodeEditor)
+        self.electrodeShapeLabel.setObjectName("electrodeShapeLabel")
+
+        self.electrodeEditorLayout.setWidget(
+            1, QFormLayout.ItemRole.LabelRole, self.electrodeShapeLabel
+        )
+
+        self.electrodeShapeLayout = QHBoxLayout()
+        self.electrodeShapeLayout.setObjectName("electrodeShapeLayout")
+        self.electrodeShape = QComboBox(self.electrodeEditor)
+        self.electrodeShape.setObjectName("electrodeShape")
+
+        self.electrodeShapeLayout.addWidget(self.electrodeShape)
+
+        self.designElectrodeShape = QPushButton(self.electrodeEditor)
+        self.designElectrodeShape.setObjectName("designElectrodeShape")
+
+        self.electrodeShapeLayout.addWidget(self.designElectrodeShape)
+
+        self.electrodeEditorLayout.setLayout(
+            1, QFormLayout.ItemRole.FieldRole, self.electrodeShapeLayout
+        )
+
         self.electrodeRadiusLabel = QLabel(self.electrodeEditor)
         self.electrodeRadiusLabel.setObjectName("electrodeRadiusLabel")
 
         self.electrodeEditorLayout.setWidget(
-            1, QFormLayout.ItemRole.LabelRole, self.electrodeRadiusLabel
+            2, QFormLayout.ItemRole.LabelRole, self.electrodeRadiusLabel
         )
 
         self.electrodeRadius = QDoubleSpinBox(self.electrodeEditor)
         self.electrodeRadius.setObjectName("electrodeRadius")
 
         self.electrodeEditorLayout.setWidget(
-            1, QFormLayout.ItemRole.FieldRole, self.electrodeRadius
+            2, QFormLayout.ItemRole.FieldRole, self.electrodeRadius
+        )
+
+        self.electrodeScaleXLabel = QLabel(self.electrodeEditor)
+        self.electrodeScaleXLabel.setObjectName("electrodeScaleXLabel")
+
+        self.electrodeEditorLayout.setWidget(
+            3, QFormLayout.ItemRole.LabelRole, self.electrodeScaleXLabel
+        )
+
+        self.electrodeScaleX = QDoubleSpinBox(self.electrodeEditor)
+        self.electrodeScaleX.setObjectName("electrodeScaleX")
+
+        self.electrodeEditorLayout.setWidget(
+            3, QFormLayout.ItemRole.FieldRole, self.electrodeScaleX
+        )
+
+        self.electrodeScaleYLabel = QLabel(self.electrodeEditor)
+        self.electrodeScaleYLabel.setObjectName("electrodeScaleYLabel")
+
+        self.electrodeEditorLayout.setWidget(
+            4, QFormLayout.ItemRole.LabelRole, self.electrodeScaleYLabel
+        )
+
+        self.electrodeScaleY = QDoubleSpinBox(self.electrodeEditor)
+        self.electrodeScaleY.setObjectName("electrodeScaleY")
+
+        self.electrodeEditorLayout.setWidget(
+            4, QFormLayout.ItemRole.FieldRole, self.electrodeScaleY
+        )
+
+        self.electrodeRotationLabel = QLabel(self.electrodeEditor)
+        self.electrodeRotationLabel.setObjectName("electrodeRotationLabel")
+
+        self.electrodeEditorLayout.setWidget(
+            5, QFormLayout.ItemRole.LabelRole, self.electrodeRotationLabel
+        )
+
+        self.electrodeRotation = QDoubleSpinBox(self.electrodeEditor)
+        self.electrodeRotation.setObjectName("electrodeRotation")
+
+        self.electrodeEditorLayout.setWidget(
+            5, QFormLayout.ItemRole.FieldRole, self.electrodeRotation
         )
 
         self.electrodeVoltageLabel = QLabel(self.electrodeEditor)
         self.electrodeVoltageLabel.setObjectName("electrodeVoltageLabel")
 
         self.electrodeEditorLayout.setWidget(
-            2, QFormLayout.ItemRole.LabelRole, self.electrodeVoltageLabel
+            6, QFormLayout.ItemRole.LabelRole, self.electrodeVoltageLabel
         )
 
         self.electrodeVoltage = QDoubleSpinBox(self.electrodeEditor)
         self.electrodeVoltage.setObjectName("electrodeVoltage")
 
         self.electrodeEditorLayout.setWidget(
-            2, QFormLayout.ItemRole.FieldRole, self.electrodeVoltage
+            6, QFormLayout.ItemRole.FieldRole, self.electrodeVoltage
         )
 
         self.electrodePageLayout.addWidget(self.electrodeEditor)
@@ -2201,8 +2266,30 @@ class Ui_MainWindow(object):
         self.electrodePositionLabel.setText(
             QCoreApplication.translate("MainWindow", "Position (mm)", None)
         )
+        self.electrodeShapeLabel.setText(
+            QCoreApplication.translate("MainWindow", "Footprint", None)
+        )
+        self.designElectrodeShape.setText(
+            QCoreApplication.translate("MainWindow", "Design...", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.designElectrodeShape.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Create or edit a reusable custom polygon footprint", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
         self.electrodeRadiusLabel.setText(
             QCoreApplication.translate("MainWindow", "Radius (mm)", None)
+        )
+        self.electrodeScaleXLabel.setText(
+            QCoreApplication.translate("MainWindow", "Scale X (%)", None)
+        )
+        self.electrodeScaleYLabel.setText(
+            QCoreApplication.translate("MainWindow", "Scale Y (%)", None)
+        )
+        self.electrodeRotationLabel.setText(
+            QCoreApplication.translate("MainWindow", "Rotation (deg)", None)
         )
         self.electrodeVoltageLabel.setText(
             QCoreApplication.translate("MainWindow", "Voltage (V)", None)

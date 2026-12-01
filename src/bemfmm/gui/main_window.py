@@ -39,6 +39,12 @@ from bemfmm.coils import (
 from bemfmm.coils.rotation import axis_twist, quat_to_xyz
 from bemfmm.conductivity import conductivity, find_conductivity
 from bemfmm.constants import eps0
+from bemfmm.electrode_shapes import (
+    builtin_shapes,
+    default_polygon_size_mm,
+    load_personal_shapes,
+    save_personal_shape,
+)
 from bemfmm.electrode import montage_problem
 from bemfmm.export import export_matlab
 from bemfmm.model import check_shells, default_index, read_index, write_index
@@ -68,6 +74,7 @@ from .field_display import (
     percentile_color_limits,
     selected_result_values,
 )
+from .electrode_shape_dialog import ElectrodeShapeDialog
 from .plots import PlotPanel
 from .settings import Settings
 from .solve_runner import STAGES, SolveRunner
@@ -213,6 +220,9 @@ class MainWindow(QMainWindow):
 
         self.updating = False
         self.edit_session = None
+        self.electrode_shape_path = Path.home() / ".bemfmm" / "electrode_shapes.json"
+        self.electrode_shapes = builtin_shapes()
+        self.electrode_shapes.update(load_personal_shapes(self.electrode_shape_path))
         self.target_point = None
         self.aim_id = None  # coil the picked target is for
         self.placing_electrode = False
@@ -315,7 +325,15 @@ class MainWindow(QMainWindow):
         for box in (ui.electrodeX, ui.electrodeY, ui.electrodeZ):
             spin(box, -300.0, 300.0, 2, 0.5)
         spin(ui.electrodeRadius, 0.5, 50.0, 2, 0.5)
+        for box in (ui.electrodeScaleX, ui.electrodeScaleY):
+            spin(box, 10.0, 500.0, 0, 10.0)
+            box.setSuffix("%")
+        spin(ui.electrodeRotation, -180.0, 180.0, 1, 5.0)
+        ui.electrodeRotation.setSuffix(" deg")
+        ui.electrodeRotation.setWrapping(True)
         spin(ui.electrodeVoltage, -100.0, 100.0, 3, 0.1)
+        for shape in self.electrode_shapes.values():
+            ui.electrodeShape.addItem(shape["name"], shape)
 
         for box in (ui.planeNx, ui.planeNy, ui.planeNz):
             spin(box, -100.0, 100.0, 3, 0.1)
@@ -464,7 +482,12 @@ class MainWindow(QMainWindow):
         for box in (ui.electrodeX, ui.electrodeY, ui.electrodeZ):
             box.valueChanged.connect(self.electrode_position_edited)
         ui.electrodeRadius.valueChanged.connect(self.electrode_radius_edited)
+        ui.electrodeScaleX.valueChanged.connect(self.electrode_transform_edited)
+        ui.electrodeScaleY.valueChanged.connect(self.electrode_transform_edited)
+        ui.electrodeRotation.valueChanged.connect(self.electrode_transform_edited)
         ui.electrodeVoltage.valueChanged.connect(self.electrode_voltage_edited)
+        ui.electrodeShape.currentIndexChanged.connect(self.electrode_shape_edited)
+        ui.designElectrodeShape.clicked.connect(self.design_electrode_shape)
 
         ui.planeList.currentRowChanged.connect(self.plane_selected)
         ui.addPlaneButton.clicked.connect(self.add_plane)
@@ -1512,7 +1535,26 @@ class MainWindow(QMainWindow):
         ui.electrodeY.setValue(electrode.center[1] * 1000)
         ui.electrodeZ.setValue(electrode.center[2] * 1000)
         ui.electrodeRadius.setValue(electrode.radius * 1000)
+        ui.electrodeScaleX.setValue(electrode.scale_x * 100)
+        ui.electrodeScaleY.setValue(electrode.scale_y * 100)
+        ui.electrodeRotation.setValue(electrode.rotation_deg)
         ui.electrodeVoltage.setValue(electrode.voltage)
+        shape_index = next(
+            (
+                index
+                for index in range(ui.electrodeShape.count())
+                if ui.electrodeShape.itemData(index)["name"].casefold()
+                == electrode.shape["name"].casefold()
+            ),
+            -1,
+        )
+        if shape_index < 0:
+            ui.electrodeShape.addItem(electrode.shape["name"], electrode.shape)
+            shape_index = ui.electrodeShape.count() - 1
+        else:
+            ui.electrodeShape.setItemData(shape_index, electrode.shape)
+        ui.electrodeShape.setCurrentIndex(shape_index)
+        ui.electrodeRadius.setEnabled("base_radius" not in electrode.shape)
         self.updating = False
 
     def electrode_position_edited(self):
@@ -1533,6 +1575,68 @@ class MainWindow(QMainWindow):
             return
         self.begin_edit(f"electrode:{id}")
         self.stim.set_radius(id, self.ui.electrodeRadius.value() / 1000)
+
+    def electrode_transform_edited(self, *args):
+        id = self.current_id(self.ui.electrodeList)
+        if self.updating or id is None:
+            return
+        self.begin_edit(f"electrode:{id}")
+        self.stim.set_electrode_transform(
+            id,
+            scale_x=self.ui.electrodeScaleX.value() / 100,
+            scale_y=self.ui.electrodeScaleY.value() / 100,
+            rotation_deg=self.ui.electrodeRotation.value(),
+        )
+
+    def electrode_shape_edited(self, index):
+        id = self.current_id(self.ui.electrodeList)
+        if self.updating or id is None or index < 0:
+            return
+        shape = self.ui.electrodeShape.itemData(index)
+        if shape == self.stim.electrodes[id].shape:
+            return
+        self.begin_edit(f"electrode:{id}")
+        self.stim.set_shape(id, shape)
+        self.ui.electrodeRadius.setEnabled("base_radius" not in shape)
+
+    def design_electrode_shape(self):
+        id = self.current_id(self.ui.electrodeList)
+        if id is None:
+            return
+        electrode = self.stim.electrodes[id]
+        default_size_mm = (
+            default_polygon_size_mm(self.stim.surface.P)
+            if self.stim.surface is not None
+            else 10.0
+        )
+        dialog = ElectrodeShapeDialog(
+            electrode.shape, self, default_size_mm=default_size_mm
+        )
+        if dialog.exec() != QDialog.Accepted:
+            return
+        try:
+            shape = save_personal_shape(self.electrode_shape_path, dialog.shape)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Electrode footprint", str(error))
+            return
+        self.electrode_shapes[shape["name"]] = shape
+        index = next(
+            (
+                index
+                for index in range(self.ui.electrodeShape.count())
+                if self.ui.electrodeShape.itemData(index)["name"].casefold()
+                == shape["name"].casefold()
+            ),
+            -1,
+        )
+        if index < 0:
+            self.ui.electrodeShape.addItem(shape["name"], shape)
+            index = self.ui.electrodeShape.count() - 1
+        else:
+            self.ui.electrodeShape.setItemText(index, shape["name"])
+            self.ui.electrodeShape.setItemData(index, shape)
+        self.ui.electrodeShape.setCurrentIndex(index)
+        self.electrode_shape_edited(index)
 
     def electrode_voltage_edited(self):
         id = self.current_id(self.ui.electrodeList)

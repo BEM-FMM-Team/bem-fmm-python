@@ -5,6 +5,7 @@ from .mesh_connee import mesh_connee
 from .mesh_cross_section import mesh_cross_section
 from .mesh_fix import mesh_fix
 from .mesh_imprint import mesh_imprint
+from .mesh_imprint_footprints import mesh_imprint_footprints
 from .mesh_laplace3D import mesh_laplace3D
 from .mesh_laplace_normals import mesh_laplace_normals
 from .mesh_neighbors import mesh_neighbors
