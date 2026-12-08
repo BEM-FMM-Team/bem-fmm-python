@@ -74,7 +74,7 @@ class Viewport:
         from vtkmodules.qt.QVTKRenderWindowInteractor import (
             QVTKRenderWindowInteractor,
         )
-        from vtkmodules.vtkRenderingCore import vtkCellPicker
+        from vtkmodules.vtkRenderingCore import vtkCellPicker, vtkTextActor
 
         layout = QVBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -124,6 +124,15 @@ class Viewport:
 
         self.plt.add_callback("LeftButtonPress", self._on_click)
         self.plt.show(interactive=False)
+        self.reference_distance = self.plt.camera.GetDistance()
+        self.reference_parallel_scale = self.plt.camera.GetParallelScale()
+        self.camera_readout = vtkTextActor()
+        self.camera_readout.SetPosition(10, 10)
+        self.camera_readout.GetTextProperty().SetFontSize(16)
+        self.camera_readout.GetTextProperty().SetColor(0.11, 0.13, 0.15)
+        self.camera_readout.SetVisibility(False)
+        self.plt.renderer.AddViewProp(self.camera_readout)
+        self.plt.camera.AddObserver("ModifiedEvent", self._update_camera_readout)
         # Azimuth/elevation rotation keeps the view-up direction natural.
         self.plt.user_mode("Terrain")
         # presses on coils and electrodes are handled before vtk sees them
@@ -140,6 +149,9 @@ class Viewport:
     def set_theme(self, name):
         top, bottom, self.text_color = VIEW_COLORS[name]
         self.plt.background(top, bottom)
+        self.camera_readout.GetTextProperty().SetColor(
+            *((0.11, 0.13, 0.15) if name == "light" else (0.85, 0.87, 0.88))
+        )
         if self.surfaces:
             self._set_axes()
         for arrow in self.arrows.values():
@@ -518,6 +530,63 @@ class Viewport:
         self.scalar_bar = None
 
     # camera
+    def camera_settings(self):
+        camera = self.plt.camera
+        direction = np.asarray(camera.GetPosition()) - camera.GetFocalPoint()
+        horizontal = np.hypot(direction[0], direction[1])
+        altitude = np.degrees(np.arctan2(direction[2], horizontal))
+        if horizontal < np.linalg.norm(direction) * 1e-12:
+            up = camera.GetViewUp()
+            sign = -1 if altitude > 0 else 1
+            azimuth = np.degrees(np.arctan2(sign * up[1], sign * up[0]))
+        else:
+            azimuth = np.degrees(np.arctan2(direction[1], direction[0]))
+        if camera.GetParallelProjection():
+            zoom = self.reference_parallel_scale / camera.GetParallelScale()
+        else:
+            zoom = self.reference_distance / camera.GetDistance()
+        return azimuth, altitude, zoom
+
+    def set_camera_settings(self, azimuth, altitude, zoom):
+        camera = self.plt.camera
+        azimuth, altitude = np.radians([azimuth, altitude])
+        direction = np.array(
+            [
+                np.cos(altitude) * np.cos(azimuth),
+                np.cos(altitude) * np.sin(azimuth),
+                np.sin(altitude),
+            ]
+        )
+        up = (
+            -np.sin(altitude) * np.cos(azimuth),
+            -np.sin(altitude) * np.sin(azimuth),
+            np.cos(altitude),
+        )
+        focal = np.asarray(camera.GetFocalPoint())
+        distance = (
+            camera.GetDistance()
+            if camera.GetParallelProjection()
+            else self.reference_distance / zoom
+        )
+        camera.SetPosition(*(focal + direction * distance))
+        camera.SetViewUp(*up)
+        if camera.GetParallelProjection():
+            camera.SetParallelScale(self.reference_parallel_scale / zoom)
+        self.plt.renderer.ResetCameraClippingRange()
+        self.render()
+
+    def _update_camera_readout(self, *_):
+        azimuth, altitude, zoom = self.camera_settings()
+        self.camera_readout.SetInput(
+            f"Azimuth: {azimuth:.2f} deg\n"
+            f"Altitude: {altitude:.2f} deg\nZoom: {zoom:.5f}x"
+        )
+
+    def show_camera_readout(self, visible):
+        self._update_camera_readout()
+        self.camera_readout.SetVisibility(visible)
+        self.render()
+
     def view(self, flag):
         position, up = VIEW_PRESETS[flag]
         camera = self.plt.camera
@@ -533,6 +602,9 @@ class Viewport:
         camera.SetPosition(1, -1.2, 0.6)
         camera.SetViewUp(0, 0, 1)
         self.plt.renderer.ResetCamera()
+        self.reference_distance = camera.GetDistance()
+        self.reference_parallel_scale = camera.GetParallelScale()
+        self._update_camera_readout()
         self.render()
 
     def close(self):

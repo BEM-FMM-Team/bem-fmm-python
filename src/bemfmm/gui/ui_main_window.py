@@ -137,6 +137,11 @@ class Ui_MainWindow(object):
         self.actionViewRight.setObjectName("actionViewRight")
         self.actionResetView = QAction(MainWindow)
         self.actionResetView.setObjectName("actionResetView")
+        self.actionSetCameraView = QAction(MainWindow)
+        self.actionSetCameraView.setObjectName("actionSetCameraView")
+        self.actionShowCameraReadout = QAction(MainWindow)
+        self.actionShowCameraReadout.setObjectName("actionShowCameraReadout")
+        self.actionShowCameraReadout.setCheckable(True)
         self.actionRun = QAction(MainWindow)
         self.actionRun.setObjectName("actionRun")
         self.actionSphere = QAction(MainWindow)
@@ -1667,6 +1672,8 @@ class Ui_MainWindow(object):
         self.menuView.addAction(self.actionViewRight)
         self.menuView.addSeparator()
         self.menuView.addAction(self.actionResetView)
+        self.menuView.addAction(self.actionSetCameraView)
+        self.menuView.addAction(self.actionShowCameraReadout)
         self.menuRun.addAction(self.actionRun)
         self.menuRun.addSeparator()
         self.menuRun.addAction(self.actionSphere)
@@ -1849,6 +1856,12 @@ class Ui_MainWindow(object):
         )
         self.actionResetView.setIconText(
             QCoreApplication.translate("MainWindow", "Reset", None)
+        )
+        self.actionSetCameraView.setText(
+            QCoreApplication.translate("MainWindow", "Set camera view...", None)
+        )
+        self.actionShowCameraReadout.setText(
+            QCoreApplication.translate("MainWindow", "Show camera values", None)
         )
         self.actionRun.setText(
             QCoreApplication.translate("MainWindow", "Run &solver", None)
