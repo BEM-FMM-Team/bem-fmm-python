@@ -64,6 +64,16 @@ are in mm. Normals must point out of the tissue. With
 interfaces and the outside value applies only to faces without a matching
 neighboring surface.
 
+Sim4Life 40 tissue head
+-----------------------
+
+``examples/makaroff-40`` holds the project file and tissue index of the
+Sim4Life 40 tissue head: the X/Y flip, interface deduplication, Taubin
+smoothing, its tDCS conductivities in S/m and its colors. Its 40 surfaces
+(``snm_*.stl``, about 117 MB) are too large for the repository. Copy them into
+that folder, or copy the two ``.yaml`` files next to them, and open the folder
+with **Open folder...**. Runs and setups made there are not tracked by git.
+
 Default conductivities
 ----------------------
 

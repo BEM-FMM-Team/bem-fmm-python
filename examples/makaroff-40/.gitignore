@@ -1,0 +1,6 @@
+# the 40 snm_*.stl surfaces (about 117 MB) and the runs and setups made here
+# stay out of the repo
+*
+!.gitignore
+!project.yaml
+!tissue_index.yaml
