@@ -2205,6 +2205,8 @@
     <addaction name="actionViewRight"/>
     <addaction name="separator"/>
     <addaction name="actionResetView"/>
+    <addaction name="actionSetCameraView"/>
+    <addaction name="actionShowCameraReadout"/>
     <addaction name="separator"/>
     <addaction name="actionNormalOrientation"/>
     <addaction name="actionTriangleEdges"/>
@@ -2478,6 +2480,19 @@
    </property>
    <property name="iconText">
     <string>Reset</string>
+   </property>
+  </action>
+  <action name="actionSetCameraView">
+   <property name="text">
+    <string>Set camera view...</string>
+   </property>
+  </action>
+  <action name="actionShowCameraReadout">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Show camera values</string>
    </property>
   </action>
   <action name="actionNormalOrientation">

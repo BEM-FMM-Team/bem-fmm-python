@@ -7,9 +7,12 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QDoubleSpinBox,
     QFileDialog,
+    QFormLayout,
+    QLabel,
     QListWidgetItem,
     QMessageBox,
     QSpinBox,
+    QVBoxLayout,
 )
 
 from bemfmm.coils import CHOICES, COIL_LABELS, COIL_PARAMS, param_info
@@ -24,6 +27,43 @@ from .ui_project_dialog import Ui_ProjectDialog
 from .ui_settings_dialog import Ui_SettingsDialog
 
 MESH_FILTER = "Surface mesh (*.stl *.obj *.ply *.vtk);;All Files (*)"
+
+
+class CameraDialog(QDialog):
+    def __init__(self, values, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Set camera view")
+        layout = QVBoxLayout(self)
+        description = QLabel(
+            "Azimuth is measured from +X toward +Y; altitude is above the XY plane.\n"
+            "Zoom is relative to Reset view. The current pan is retained."
+        )
+        description.setWordWrap(True)
+        layout.addWidget(description)
+        form = QFormLayout()
+        layout.addLayout(form)
+        self.azimuth = QDoubleSpinBox()
+        self.altitude = QDoubleSpinBox()
+        self.zoom = QDoubleSpinBox()
+        for box, low, high, decimals, suffix, value in (
+            (self.azimuth, -180, 180, 2, " deg", values[0]),
+            (self.altitude, -90, 90, 2, " deg", values[1]),
+            (self.zoom, 0.00001, 100000, 5, "x", values[2]),
+        ):
+            box.setDecimals(decimals)
+            box.setRange(low, high)
+            box.setSuffix(suffix)
+            box.setValue(value)
+        form.addRow("Azimuth", self.azimuth)
+        form.addRow("Altitude", self.altitude)
+        form.addRow("Zoom", self.zoom)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def values(self):
+        return self.azimuth.value(), self.altitude.value(), self.zoom.value()
 
 
 def empty_folder(parent, title):

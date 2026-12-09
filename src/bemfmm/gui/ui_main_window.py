@@ -137,6 +137,11 @@ class Ui_MainWindow(object):
         self.actionViewRight.setObjectName("actionViewRight")
         self.actionResetView = QAction(MainWindow)
         self.actionResetView.setObjectName("actionResetView")
+        self.actionSetCameraView = QAction(MainWindow)
+        self.actionSetCameraView.setObjectName("actionSetCameraView")
+        self.actionShowCameraReadout = QAction(MainWindow)
+        self.actionShowCameraReadout.setObjectName("actionShowCameraReadout")
+        self.actionShowCameraReadout.setCheckable(True)
         self.actionNormalOrientation = QAction(MainWindow)
         self.actionNormalOrientation.setObjectName("actionNormalOrientation")
         self.actionNormalOrientation.setCheckable(True)
@@ -1739,6 +1744,8 @@ class Ui_MainWindow(object):
         self.menuView.addAction(self.actionViewRight)
         self.menuView.addSeparator()
         self.menuView.addAction(self.actionResetView)
+        self.menuView.addAction(self.actionSetCameraView)
+        self.menuView.addAction(self.actionShowCameraReadout)
         self.menuView.addSeparator()
         self.menuView.addAction(self.actionNormalOrientation)
         self.menuView.addAction(self.actionTriangleEdges)
@@ -1926,6 +1933,12 @@ class Ui_MainWindow(object):
         )
         self.actionResetView.setIconText(
             QCoreApplication.translate("MainWindow", "Reset", None)
+        )
+        self.actionSetCameraView.setText(
+            QCoreApplication.translate("MainWindow", "Set camera view...", None)
+        )
+        self.actionShowCameraReadout.setText(
+            QCoreApplication.translate("MainWindow", "Show camera values", None)
         )
         self.actionNormalOrientation.setText(
             QCoreApplication.translate("MainWindow", "Show normal orientation", None)

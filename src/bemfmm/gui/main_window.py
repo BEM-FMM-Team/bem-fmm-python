@@ -59,6 +59,7 @@ from bemfmm.solvers.tms import TMSOptions
 from . import plots, theme
 from .dialogs import (
     MESH_FILTER,
+    CameraDialog,
     CoilParamsDialog,
     ExportDialog,
     ProjectDialog,
@@ -404,6 +405,8 @@ class MainWindow(QMainWindow):
                 ui.actionResetView,
                 ui.actionNormalOrientation,
                 ui.actionTriangleEdges,
+                ui.actionSetCameraView,
+                ui.actionShowCameraReadout,
                 ui.actionSaveImage,
             ):
                 action.setEnabled(False)
@@ -442,6 +445,8 @@ class MainWindow(QMainWindow):
         ui.actionResetView.triggered.connect(self.viewport.reset_view)
         ui.actionNormalOrientation.toggled.connect(self.viewport.set_normal_orientation)
         ui.actionTriangleEdges.toggled.connect(self.viewport.set_triangle_edges)
+        ui.actionSetCameraView.triggered.connect(self.set_camera_view)
+        ui.actionShowCameraReadout.toggled.connect(self.viewport.show_camera_readout)
         ui.actionRun.triggered.connect(self.run)
         ui.actionSphere.triggered.connect(self.run_sphere)
         ui.actionDipole.triggered.connect(self.run_dipole)
@@ -2818,6 +2823,11 @@ class MainWindow(QMainWindow):
 
     def run_dipole(self):
         QProcess.startDetached(sys.executable, ["-m", "bemfmm", "dipole"])
+
+    def set_camera_view(self):
+        dialog = CameraDialog(self.viewport.camera_settings(), self)
+        if dialog.exec() == QDialog.Accepted:
+            self.viewport.set_camera_settings(*dialog.values())
 
     def viewer_help(self):
         box = QMessageBox(self)

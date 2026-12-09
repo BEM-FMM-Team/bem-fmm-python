@@ -336,6 +336,14 @@ The Top, Bottom, Front, Back, Left, Right and Reset buttons in the toolbar set
 the camera. Top/Bottom look from +Z/-Z, Front/Back from +Y/-Y, and Right/Left
 from +X/-X.
 
+In **View > Set camera view...**, enter azimuth and altitude in degrees and
+zoom relative to the most recent Reset view (1x). Azimuth runs from +X toward
++Y; altitude is measured above the XY plane. **View > Show camera values**
+displays the current values in the 3D view as the camera moves. Applying values
+keeps the current pan but resets camera roll; restore the same pan separately
+when reproducing a view. Resetting the view or loading a different model
+establishes a new zoom reference.
+
 Setups
 ------
 
