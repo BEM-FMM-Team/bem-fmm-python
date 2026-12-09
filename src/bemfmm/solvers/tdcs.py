@@ -15,12 +15,14 @@ from bemfmm.charge import (
     surface_field_lhs_v,
 )
 from bemfmm.electrode import Electrode, montage_problem
+from bemfmm.electrode_shapes import builtin_shapes, shape_outline
 from bemfmm.fgmres import fgmres
 from bemfmm.lib import cache
 from bemfmm.mesh import (
     mesh_areas,
     mesh_fix,
     mesh_imprint,
+    mesh_imprint_footprints,
     mesh_reorient,
     mesh_tricenter,
 )
@@ -65,7 +67,17 @@ def default_electrodes():
 
 
 def imprint_electrodes(
-    P, t, normals, condin, condout, interface, skin_idx, centers, radii
+    P,
+    t,
+    normals,
+    condin,
+    condout,
+    interface,
+    skin_idx,
+    centers,
+    radii,
+    outlines=None,
+    circular=None,
 ):
     """
     Imprints the electrodes into the skin and puts the new skin back into the
@@ -92,9 +104,21 @@ def imprint_electrodes(
     d = cdist(centers, centers_s)
     ix = np.argmax(d <= d.min(axis=1, keepdims=True) * (1 + 1e-9), axis=1)
     elec_cen = centers_s[ix]
+    elec_normals = ns[ix]
+    legacy_circular = outlines is None
+    if outlines is None:
+        circle = shape_outline(builtin_shapes()["Circle"])
+        outlines = [radius * circle for radius in radii]
+    if circular is None:
+        circular = np.full(len(radii), legacy_circular)
 
     start = perf_counter()
-    Pe, te, ne, indicator = mesh_imprint(Ps, ts, ns, elec_cen, radii)
+    if np.all(circular):
+        Pe, te, ne, indicator = mesh_imprint(Ps, ts, ns, elec_cen, radii)
+    else:
+        Pe, te, ne, indicator = mesh_imprint_footprints(
+            Ps, ts, ns, elec_cen, elec_normals, outlines
+        )
     print(f"Imprinting: {perf_counter() - start:.3f}s")
 
     order = np.concatenate(
@@ -108,7 +132,8 @@ def imprint_electrodes(
     for m in range(len(radii)):
         if not np.any(indicator == m + 1):
             raise RuntimeError(
-                f"Electrode {m} has no facets, its radius is too small for the skin mesh"
+                f"Electrode {m + 1} has no facets; its footprint does not intersect "
+                "the skin mesh"
             )
 
     Ne = te.shape[0]
@@ -251,7 +276,12 @@ def solve(
 
     names = [e.name for e in electrodes]
     centers = np.array([e.center for e in electrodes], dtype=float)
-    radii = np.array([e.radius for e in electrodes], dtype=float)
+    radii = np.array([e.effective_radius for e in electrodes], dtype=float)
+    outlines = [e.outline for e in electrodes]
+    circular = [
+        e.shape["name"].casefold() == "circle" and np.isclose(e.scale_x, e.scale_y)
+        for e in electrodes
+    ]
     voltages = np.array([e.voltage for e in electrodes], dtype=float)
 
     start = perf_counter()
@@ -266,6 +296,8 @@ def solve(
         model.tissue_id(options.skin),
         centers,
         radii,
+        outlines,
+        circular,
     )
     timings["imprint"] = perf_counter() - start
 

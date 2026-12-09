@@ -110,10 +110,11 @@ The normal field just inside follows from the boundary condition
 TES
 ----
 
-Each electrode is a disk on the skin. Before solving, the skin mesh is cut
-along the edge of every disk (imprinted) so that each electrode is an exact set
-of facets. On the electrode facets the charge equation is replaced by a
-condition on the potential,
+Each electrode is a simple polygonal footprint on the skin. Before solving,
+the skin mesh is cut along each footprint edge (imprinted) so that each
+electrode is an exact set of facets. Concave outlines are supported; intersecting
+electrode footprints are rejected. On the electrode facets the charge equation
+is replaced by a condition on the potential,
 
 .. math::
 

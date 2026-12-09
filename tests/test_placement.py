@@ -168,3 +168,34 @@ def test_electrode_imprint_matches_solver(sphere, radius):
     )
     _, t = view.meshes[f"electrode:{id}"]
     assert len(t) == np.sum(indicator == 1)
+
+
+def test_rotated_scaled_polygon_preview_matches_solver(sphere):
+    from bemfmm.electrode_shapes import make_regular_polygon_shape
+    from bemfmm.solvers.tdcs import imprint_electrodes
+
+    view = Recorder()
+    stim = Stimulation(view)
+    stim.set_surface(*sphere.surface("skin"))
+    id = stim.add_electrode(xyz=np.array([0, 0, 0.042]))
+    shape = make_regular_polygon_shape("Rounded pentagon", 5, True, 1, 24, 18)
+    stim.set_shape(id, shape)
+    stim.set_electrode_transform(id, scale_x=1.2, scale_y=0.8, rotation_deg=31)
+    electrode = stim.electrodes[id]
+
+    *_, indicator = imprint_electrodes(
+        sphere.P,
+        sphere.t,
+        sphere.normals,
+        sphere.condin,
+        sphere.condout,
+        sphere.interface,
+        sphere.tissue_id("skin"),
+        electrode.center[None, :],
+        np.array([electrode.effective_radius]),
+        [electrode.outline],
+        [False],
+    )
+    _, preview_triangles = view.meshes[f"electrode:{id}"]
+
+    assert len(preview_triangles) == np.sum(indicator == 1)
