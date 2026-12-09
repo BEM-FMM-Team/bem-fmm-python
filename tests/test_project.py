@@ -42,6 +42,7 @@ def test_project(tmp_path):
 def test_default_project():
     project = default_project()
     assert project.name == "Default head"
+    assert not project.smooth_nonmanifold
     assert project.read_only and project.problems() == []
 
 
@@ -87,6 +88,15 @@ def test_copy_project(tmp_path):
     )
     assert Project.for_index(copy.index_path).root == tmp_path / "copy"
     assert list(read_index(copy.index_path)) == list(read_index(source.index_path))
+
+    copy.flip_xy = True
+    copy.deduplicate_interfaces = True
+    copy.tissue_colors = {"skin": [1.0, 1.0, 1.0]}
+    copy.smooth_nonmanifold = True
+    copy.save()
+    copy2 = copy_project(copy, tmp_path / "copy-with-options")
+    assert copy2.flip_xy and copy2.deduplicate_interfaces and copy2.smooth_nonmanifold
+    assert copy2.tissue_colors == copy.tissue_colors
 
 
 def test_gui_sets_up_opengl_before_vtk():
