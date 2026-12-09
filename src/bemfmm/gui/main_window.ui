@@ -1545,12 +1545,19 @@
             <item row="1" column="0">
              <widget class="QLabel" name="resultTissueLabel">
               <property name="text">
-               <string>Tissue</string>
+               <string>Tissues</string>
               </property>
              </widget>
             </item>
             <item row="1" column="1">
-             <widget class="QComboBox" name="resultTissue"/>
+             <widget class="QListWidget" name="resultTissues">
+              <property name="maximumSize">
+               <size>
+                <width>16777215</width>
+                <height>140</height>
+               </size>
+              </property>
+             </widget>
             </item>
             <item row="2" column="0">
              <widget class="QLabel" name="resultColormapLabel">

@@ -29,8 +29,14 @@ def charge_density_display_scale(values):
     exponent = 0
     if magnitude:
         exponent = int(np.clip(3 * np.floor(np.log10(magnitude) / 3), -24, 24))
-    return 10.0 ** -exponent, f"{prefixes[exponent]}C/m^2"
+    return 10.0**-exponent, f"{prefixes[exponent]}C/m^2"
 
 
 def percentile_color_limits(values, lower, upper):
     return np.percentile(values, [lower, upper])
+
+
+def selected_result_values(result, name, tissues):
+    if not tissues:
+        return None
+    return np.concatenate([result.on(name, tissue) for tissue in tissues])

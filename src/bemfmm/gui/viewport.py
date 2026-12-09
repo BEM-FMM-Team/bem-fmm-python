@@ -500,25 +500,32 @@ class Viewport:
         return True
 
     # results
-    def show_field(self, P, t, values, cmap, vmin, vmax, label):
+    def show_field(self, P, fields, cmap, vmin, vmax, label):
         from vedo import Mesh, ScalarBar
 
         self.clear_field()
-        mesh = Mesh([P, t])
-        mesh.name = "field"
-        mesh.celldata["values"] = values
-        mesh.cmap(cmap, "values", on="cells", vmin=vmin, vmax=vmax)
-        self.field = mesh
-        self.scalar_bar = ScalarBar(mesh, title=label, c=self.text_color, font_size=18)
+        self.field = []
+        for i, (triangles, values, opacity) in enumerate(fields):
+            mesh = Mesh([P, triangles])
+            mesh.name = f"field:{i}"
+            mesh.celldata["values"] = values
+            mesh.cmap(cmap, "values", on="cells", vmin=vmin, vmax=vmax)
+            mesh.alpha(opacity)
+            self.field.append(mesh)
+            self.plt.add(mesh)
+
+        self.scalar_bar = ScalarBar(
+            self.field[0], title=label, c=self.text_color, font_size=18
+        )
         for surface in self.surfaces.values():
             surface.actor.SetVisibility(False)
-        self.plt.add(mesh)
         self.plt.add(self.scalar_bar)
         self.render()
 
     def clear_field(self):
         if self.field is not None:
-            self.plt.remove(self.field)
+            for mesh in self.field:
+                self.plt.remove(mesh)
             self.plt.remove(self.scalar_bar)
         self.field = None
         self.scalar_bar = None
