@@ -402,6 +402,8 @@ class MainWindow(QMainWindow):
                 ui.actionViewLeft,
                 ui.actionViewRight,
                 ui.actionResetView,
+                ui.actionNormalOrientation,
+                ui.actionTriangleEdges,
                 ui.actionSaveImage,
             ):
                 action.setEnabled(False)
@@ -438,6 +440,8 @@ class MainWindow(QMainWindow):
         ui.actionViewLeft.triggered.connect(lambda: self.viewport.view("left"))
         ui.actionViewRight.triggered.connect(lambda: self.viewport.view("right"))
         ui.actionResetView.triggered.connect(self.viewport.reset_view)
+        ui.actionNormalOrientation.toggled.connect(self.viewport.set_normal_orientation)
+        ui.actionTriangleEdges.toggled.connect(self.viewport.set_triangle_edges)
         ui.actionRun.triggered.connect(self.run)
         ui.actionSphere.triggered.connect(self.run_sphere)
         ui.actionDipole.triggered.connect(self.run_dipole)
@@ -825,7 +829,7 @@ class MainWindow(QMainWindow):
             table.setItem(row, 0, item)
 
             box = QDoubleSpinBox()
-            spin(box, 0.0, 1000.0, 4, 0.01)
+            spin(box, 0.0, 1000.0, 8, 0.00001)
             box.setValue(cond)
             box.setFrame(False)
             box.valueChanged.connect(self.tissue_edited)

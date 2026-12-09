@@ -3,7 +3,7 @@
 ################################################################################
 ## Form generated from reading UI file 'main_window.ui'
 ##
-## Created by: Qt User Interface Compiler version 6.11.2
+## Created by: Qt User Interface Compiler version 6.11.1
 ##
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
@@ -137,6 +137,12 @@ class Ui_MainWindow(object):
         self.actionViewRight.setObjectName("actionViewRight")
         self.actionResetView = QAction(MainWindow)
         self.actionResetView.setObjectName("actionResetView")
+        self.actionNormalOrientation = QAction(MainWindow)
+        self.actionNormalOrientation.setObjectName("actionNormalOrientation")
+        self.actionNormalOrientation.setCheckable(True)
+        self.actionTriangleEdges = QAction(MainWindow)
+        self.actionTriangleEdges.setObjectName("actionTriangleEdges")
+        self.actionTriangleEdges.setCheckable(True)
         self.actionRun = QAction(MainWindow)
         self.actionRun.setObjectName("actionRun")
         self.actionSphere = QAction(MainWindow)
@@ -1376,11 +1382,11 @@ class Ui_MainWindow(object):
 
         self.rangeLowPercentile = QDoubleSpinBox(self.showGroup)
         self.rangeLowPercentile.setObjectName("rangeLowPercentile")
-        self.rangeLowPercentile.setMinimum(0.0)
-        self.rangeLowPercentile.setDecimals(1)
-        self.rangeLowPercentile.setMaximum(100.0)
-        self.rangeLowPercentile.setValue(0.5)
         self.rangeLowPercentile.setEnabled(False)
+        self.rangeLowPercentile.setMinimum(0.000000000000000)
+        self.rangeLowPercentile.setDecimals(1)
+        self.rangeLowPercentile.setMaximum(100.000000000000000)
+        self.rangeLowPercentile.setValue(0.500000000000000)
 
         self.resultRangeLayout.addWidget(self.rangeLowPercentile)
 
@@ -1391,11 +1397,11 @@ class Ui_MainWindow(object):
 
         self.rangeHighPercentile = QDoubleSpinBox(self.showGroup)
         self.rangeHighPercentile.setObjectName("rangeHighPercentile")
-        self.rangeHighPercentile.setMinimum(0.0)
-        self.rangeHighPercentile.setDecimals(1)
-        self.rangeHighPercentile.setMaximum(100.0)
-        self.rangeHighPercentile.setValue(99.5)
         self.rangeHighPercentile.setEnabled(False)
+        self.rangeHighPercentile.setMinimum(0.000000000000000)
+        self.rangeHighPercentile.setDecimals(1)
+        self.rangeHighPercentile.setMaximum(100.000000000000000)
+        self.rangeHighPercentile.setValue(99.500000000000000)
 
         self.resultRangeLayout.addWidget(self.rangeHighPercentile)
 
@@ -1733,6 +1739,9 @@ class Ui_MainWindow(object):
         self.menuView.addAction(self.actionViewRight)
         self.menuView.addSeparator()
         self.menuView.addAction(self.actionResetView)
+        self.menuView.addSeparator()
+        self.menuView.addAction(self.actionNormalOrientation)
+        self.menuView.addAction(self.actionTriangleEdges)
         self.menuRun.addAction(self.actionRun)
         self.menuRun.addSeparator()
         self.menuRun.addAction(self.actionSphere)
@@ -1876,7 +1885,9 @@ class Ui_MainWindow(object):
             QCoreApplication.translate("MainWindow", "Ctrl+,", None)
         )
         # endif // QT_CONFIG(shortcut)
-        self.actionViewTop.setText(QCoreApplication.translate("MainWindow", "Top", None))
+        self.actionViewTop.setText(
+            QCoreApplication.translate("MainWindow", "Top", None)
+        )
         self.actionViewTop.setIconText(
             QCoreApplication.translate("MainWindow", "Top", None)
         )
@@ -1916,6 +1927,30 @@ class Ui_MainWindow(object):
         self.actionResetView.setIconText(
             QCoreApplication.translate("MainWindow", "Reset", None)
         )
+        self.actionNormalOrientation.setText(
+            QCoreApplication.translate("MainWindow", "Show normal orientation", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.actionNormalOrientation.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Color faces by the sign of their normal dotted with the radial direction from the origin. Orange is outward; pink is inward.",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.actionTriangleEdges.setText(
+            QCoreApplication.translate("MainWindow", "Show triangle edges", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.actionTriangleEdges.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Overlay triangle edges on the tissue surfaces in the 3D view.",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
         self.actionRun.setText(
             QCoreApplication.translate("MainWindow", "Run &solver", None)
         )
@@ -2211,7 +2246,9 @@ class Ui_MainWindow(object):
         # endif // QT_CONFIG(tooltip)
         self.electrodeHint.setText(
             QCoreApplication.translate(
-                "MainWindow", "Click Add electrode, then click the surface to place it", None
+                "MainWindow",
+                "Click Add electrode, then click the surface to place it",
+                None,
             )
         )
         self.addElectrodeButton.setText(
@@ -2601,7 +2638,6 @@ class Ui_MainWindow(object):
         self.resultRangeLabel.setText(
             QCoreApplication.translate("MainWindow", "Range", None)
         )
-        self.autoRange.setText(QCoreApplication.translate("MainWindow", "Auto", None))
         # if QT_CONFIG(tooltip)
         self.autoRange.setToolTip(
             QCoreApplication.translate(
@@ -2609,18 +2645,23 @@ class Ui_MainWindow(object):
             )
         )
         # endif // QT_CONFIG(tooltip)
+        self.autoRange.setText(QCoreApplication.translate("MainWindow", "Auto", None))
         # if QT_CONFIG(tooltip)
         self.rangeLowPercentile.setToolTip(
             QCoreApplication.translate(
-                "MainWindow", "Lower color limit percentile (0–100)", None
-            )
-        )
-        self.rangeHighPercentile.setToolTip(
-            QCoreApplication.translate(
-                "MainWindow", "Upper color limit percentile (0–100)", None
+                "MainWindow", "Lower color limit percentile (0\u2013100)", None
             )
         )
         # endif // QT_CONFIG(tooltip)
+        self.rangeLowValue.setText("")
+        # if QT_CONFIG(tooltip)
+        self.rangeHighPercentile.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Upper color limit percentile (0\u2013100)", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.rangeHighValue.setText("")
         self.showResultButton.setText(
             QCoreApplication.translate("MainWindow", "Show in 3D view", None)
         )

@@ -2205,6 +2205,9 @@
     <addaction name="actionViewRight"/>
     <addaction name="separator"/>
     <addaction name="actionResetView"/>
+    <addaction name="separator"/>
+    <addaction name="actionNormalOrientation"/>
+    <addaction name="actionTriangleEdges"/>
    </widget>
    <widget class="QMenu" name="menuRun">
     <property name="title">
@@ -2475,6 +2478,28 @@
    </property>
    <property name="iconText">
     <string>Reset</string>
+   </property>
+  </action>
+  <action name="actionNormalOrientation">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Show normal orientation</string>
+   </property>
+   <property name="toolTip">
+    <string>Color faces by the sign of their normal dotted with the radial direction from the origin. Orange is outward; pink is inward.</string>
+   </property>
+  </action>
+  <action name="actionTriangleEdges">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Show triangle edges</string>
+   </property>
+   <property name="toolTip">
+    <string>Overlay triangle edges on the tissue surfaces in the 3D view.</string>
    </property>
   </action>
   <action name="actionRun">

@@ -10,6 +10,7 @@ from .mesh_laplace3D import mesh_laplace3D
 from .mesh_laplace_normals import mesh_laplace_normals
 from .mesh_neighbors import mesh_neighbors
 from .mesh_normals import mesh_normals
+from .mesh_orientation import mesh_orient_radial, mesh_radial_alignment
 from .mesh_ray import mesh_ray
 from .mesh_refiner import mesh_refiner
 from .mesh_refiner_light import mesh_refiner_light

@@ -1,5 +1,5 @@
 """
-Coil placement used by the gui, on the three layer sphere
+Coil placement used by the gui, on the four-layer sphere
 """
 
 import numpy as np
@@ -50,7 +50,7 @@ def test_aim_follows_the_skin_normal(sphere):
 
 def test_aim_follows_the_align_tissue(sphere):
     stim, id, coil = placed_coil(sphere)
-    stim.set_align(*sphere.surface("gm"))
+    stim.set_align(*sphere.surface("brain"))
     target = np.array([0.010, 0.005, 0.020])
     stim.aim_coil(id, target, 0.010)
 
@@ -121,7 +121,7 @@ def test_electrode_shows_the_imprint(sphere):
     stim = Stimulation(view)
     stim.set_surface(*sphere.surface("skin"))
 
-    placed = [([0, 0, 0.042], 0.008, 240), ([0.042, 0, 0], 0.006, 18)]
+    placed = [([0, 0, 0.042], 0.008, 807), ([0.042, 0, 0], 0.006, 465)]
     for center, radius, facets in placed:
         id = stim.add_electrode(radius)
         stim.move_electrode(id, np.array(center))

@@ -7,11 +7,14 @@ import numpy as np
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QLabel, QVBoxLayout
 
+from bemfmm.mesh.mesh_orientation import mesh_radial_alignment
+
 TISSUE_COLORS = {
     "skin": "#e8c4a8",
     "bone": "#ede4cf",
     "skull": "#ede4cf",
     "csf": "#a9c8e8",
+    "brain": "#9a9a9a",
     "gm": "#9a9a9a",
     "wm": "#f2f0ea",
     "cerebellum": "#b58f8f",
@@ -25,6 +28,12 @@ COIL_COLOR = "orange"
 # camera drag
 CLICK_TOLERANCE = 4
 SELECTED_COLOR = "cyan"
+NORMAL_INWARD_COLOR = "#e8b3c2"
+NORMAL_OUTWARD_COLOR = "#f4c18b"
+VIEW_EDGE_COLORS = {
+    "light": (0.46, 0.43, 0.42),
+    "dark": (0.68, 0.71, 0.74),
+}
 
 # background gradient and text color of the 3D view
 VIEW_COLORS = {
@@ -71,9 +80,7 @@ class Viewport:
 
     def __init__(self, container):
         from vedo import Plotter, settings
-        from vtkmodules.qt.QVTKRenderWindowInteractor import (
-            QVTKRenderWindowInteractor,
-        )
+        from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor
         from vtkmodules.vtkRenderingCore import vtkCellPicker
 
         layout = QVBoxLayout(container)
@@ -82,10 +89,15 @@ class Viewport:
         layout.addWidget(self.widget)
 
         top, bottom, self.text_color = VIEW_COLORS["light"]
+        self.edge_color = VIEW_EDGE_COLORS["light"]
         self.plt = Plotter(qt_widget=self.widget, bg=top, bg2=bottom)
         settings.enable_default_keyboard_callbacks = False
 
         self.surfaces = {}
+        self.surface_colors = {}
+        self.surface_normal_outward = {}
+        self.normal_orientation = False
+        self.triangle_edges = False
         self.actors = {}
         self.arrows = {}
         self.hidden = set()  # kinds of meshes not shown, "coil" or "electrode"
@@ -140,9 +152,13 @@ class Viewport:
 
     def set_theme(self, name):
         top, bottom, self.text_color = VIEW_COLORS[name]
+        self.edge_color = VIEW_EDGE_COLORS[name]
         self.plt.background(top, bottom)
         if self.surfaces:
             self._set_axes()
+        if self.triangle_edges:
+            for mesh in self.surfaces.values():
+                self._set_triangle_edges(mesh)
         for arrow in self.arrows.values():
             arrow.color(self.text_color)
         self.render()
@@ -160,6 +176,8 @@ class Viewport:
         self.clear_field()
 
         self.surfaces = {}
+        self.surface_colors = {}
+        self.surface_normal_outward = {}
         for i, (name, (P, t)) in enumerate(surfaces.items()):
             color = colors.get(
                 name,
@@ -172,8 +190,14 @@ class Viewport:
             mesh = Mesh([P, t]).color(color).lighting("default")
             mesh.name = f"tissue:{name}"
             mesh.actor.SetVisibility(name in visible)
+            if self.triangle_edges:
+                self._set_triangle_edges(mesh)
             self.surfaces[name] = mesh
+            self.surface_colors[name] = color
             self.plt.add(mesh)
+
+        if self.normal_orientation:
+            self._apply_normal_orientation()
 
         P = np.vstack([P for P, _ in surfaces.values()])
         half = np.max(np.abs(P)) if len(P) else 0.1
@@ -182,6 +206,44 @@ class Viewport:
         self.size = 2.5 * self.half
         self._set_axes()
         self.reset_view()
+
+    def set_normal_orientation(self, visible):
+        self.normal_orientation = bool(visible)
+        self._apply_normal_orientation()
+        self.render()
+
+    def _apply_normal_orientation(self):
+        for name, mesh in self.surfaces.items():
+            if self.normal_orientation:
+                if name not in self.surface_normal_outward:
+                    alignment = mesh_radial_alignment(mesh.vertices, mesh.cells)
+                    self.surface_normal_outward[name] = (alignment > 0).astype(np.uint8)
+                mesh.celldata["normal_outward"] = self.surface_normal_outward[name]
+                mesh.cmap(
+                    [NORMAL_INWARD_COLOR, NORMAL_OUTWARD_COLOR],
+                    "normal_outward",
+                    on="cells",
+                    vmin=0,
+                    vmax=1,
+                )
+            else:
+                mesh.actor.GetMapper().ScalarVisibilityOff()
+                mesh.color(self.surface_colors[name])
+
+    def set_triangle_edges(self, visible):
+        self.triangle_edges = bool(visible)
+        for mesh in self.surfaces.values():
+            self._set_triangle_edges(mesh)
+        self.render()
+
+    def _set_triangle_edges(self, mesh):
+        prop = mesh.actor.GetProperty()
+        if self.triangle_edges:
+            prop.SetEdgeColor(*self.edge_color)
+            prop.SetLineWidth(1.0)
+            prop.EdgeVisibilityOn()
+        else:
+            prop.EdgeVisibilityOff()
 
     def _set_axes(self):
         from vedo import Axes

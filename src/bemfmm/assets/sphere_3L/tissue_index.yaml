@@ -1,8 +1,10 @@
-# Three layer sphere, radii 42, 36, 28 and 25 mm, all meshes in [mm]
+# Four-tissue uniform icosahedral sphere, radii 42, 36, 28 and 25 mm
+# Conductivities in [S/m], mesh coordinates in [mm]
+# Spherical Voronoi relaxation with a spherical Delaunay triangulation
 # Regenerate with scripts/make_sphere_model.py
 
 shells:
-  skin : [0.4650, "FreeSpace", "skin.stl"]
-  bone : [0.0100, "skin", "bone.stl"]
-  gm   : [0.2750, "bone", "gm.stl"]
-  wm   : [0.1260, "gm", "wm.stl"]
+  skin  : [0.33, "FreeSpace", "skin.stl"]
+  bone  : [1.79, "skin", "bone.stl"]
+  csf   : [0.01, "bone", "csf.stl"]
+  brain : [0.33, "csf", "brain.stl"]

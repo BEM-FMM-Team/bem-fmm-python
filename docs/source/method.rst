@@ -148,7 +148,7 @@ electrode currents is a quick check of a solve.
 The uniform field check
 -----------------------
 
-``bemfmm sphere`` puts the three layer sphere in a uniform 1 V/m field. The
+``bemfmm sphere`` puts the four-layer sphere in a uniform 1 V/m field. The
 outermost layer faces air (:math:`\sigma_{out} = 0`), so the charges must cancel
 the applied field everywhere inside. The field left inside is a measure of the
 discretization error. The tests check it on random points.
