@@ -1,5 +1,4 @@
-from fmm3dpy import lfmm3d
-
+from bemfmm.charge.fmm3d import lfmm3d
 from bemfmm.constants import mu0
 
 from ..my_types import Mx3, StrCoil

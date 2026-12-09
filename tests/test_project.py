@@ -24,7 +24,7 @@ def test_project(tmp_path):
     shutil.copy(sphere_index(), tmp_path)
 
     # a folder with a tissue index is a project before it has project.yaml
-    implicit = Project.load(tmp_path / "gm.stl")
+    implicit = Project.load(tmp_path / "brain.stl")
     assert (implicit.name, implicit.skin) == (tmp_path.name, "skin")
     assert not implicit.read_only and implicit.problems() == []
 
@@ -42,16 +42,22 @@ def test_project(tmp_path):
 def test_default_project():
     project = default_project()
     assert project.name == "Default head"
+    assert not project.smooth_nonmanifold
     assert project.read_only and project.problems() == []
 
 
 def test_new_project(tmp_path):
     # the sphere's surfaces under other names and out of order, one flipped
     sphere = sphere_index().parent
-    names = {"wm": "white", "skin": "scalp", "gm": "cortex", "bone": "skull"}
+    names = {
+        "brain": "white",
+        "skin": "scalp",
+        "csf": "cortex",
+        "bone": "skull",
+    }
     for tissue, name in names.items():
         mesh = vedo.Mesh(str(sphere / f"{tissue}.stl"))
-        if tissue == "wm":
+        if tissue == "brain":
             mesh = vedo.Mesh([mesh.vertices, np.asarray(mesh.cells)[:, ::-1]])
         mesh.write(str(tmp_path / f"{name}.stl"))
 
@@ -73,7 +79,7 @@ def test_new_project(tmp_path):
 
 def test_copy_project(tmp_path):
     source = sphere_project()
-    assert Project.for_index(source.index_path).name == "Three layer sphere"
+    assert Project.for_index(source.index_path).name == "Four layer sphere"
     (tmp_path / "busy").mkdir()
     (tmp_path / "busy" / "file").touch()
     with pytest.raises(FileExistsError):
@@ -81,12 +87,21 @@ def test_copy_project(tmp_path):
 
     copy = copy_project(source, tmp_path / "copy")
     assert (copy.name, copy.read_only, copy.problems()) == (
-        "Three layer sphere copy",
+        "Four layer sphere copy",
         False,
         [],
     )
     assert Project.for_index(copy.index_path).root == tmp_path / "copy"
     assert list(read_index(copy.index_path)) == list(read_index(source.index_path))
+
+    copy.flip_xy = True
+    copy.deduplicate_interfaces = True
+    copy.tissue_colors = {"skin": [1.0, 1.0, 1.0]}
+    copy.smooth_nonmanifold = True
+    copy.save()
+    copy2 = copy_project(copy, tmp_path / "copy-with-options")
+    assert copy2.flip_xy and copy2.deduplicate_interfaces and copy2.smooth_nonmanifold
+    assert copy2.tissue_colors == copy.tissue_colors
 
 
 def test_gui_sets_up_opengl_before_vtk():

@@ -7,11 +7,14 @@ import numpy as np
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QLabel, QVBoxLayout
 
+from bemfmm.mesh.mesh_orientation import mesh_radial_alignment
+
 TISSUE_COLORS = {
     "skin": "#e8c4a8",
     "bone": "#ede4cf",
     "skull": "#ede4cf",
     "csf": "#a9c8e8",
+    "brain": "#9a9a9a",
     "gm": "#9a9a9a",
     "wm": "#f2f0ea",
     "cerebellum": "#b58f8f",
@@ -25,6 +28,12 @@ COIL_COLOR = "orange"
 # camera drag
 CLICK_TOLERANCE = 4
 SELECTED_COLOR = "cyan"
+NORMAL_INWARD_COLOR = "#e8b3c2"
+NORMAL_OUTWARD_COLOR = "#f4c18b"
+VIEW_EDGE_COLORS = {
+    "light": (0.46, 0.43, 0.42),
+    "dark": (0.68, 0.71, 0.74),
+}
 
 # background gradient and text color of the 3D view
 VIEW_COLORS = {
@@ -71,10 +80,8 @@ class Viewport:
 
     def __init__(self, container):
         from vedo import Plotter, settings
-        from vtkmodules.qt.QVTKRenderWindowInteractor import (
-            QVTKRenderWindowInteractor,
-        )
-        from vtkmodules.vtkRenderingCore import vtkCellPicker
+        from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor
+        from vtkmodules.vtkRenderingCore import vtkCellPicker, vtkTextActor
 
         layout = QVBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -82,10 +89,15 @@ class Viewport:
         layout.addWidget(self.widget)
 
         top, bottom, self.text_color = VIEW_COLORS["light"]
+        self.edge_color = VIEW_EDGE_COLORS["light"]
         self.plt = Plotter(qt_widget=self.widget, bg=top, bg2=bottom)
         settings.enable_default_keyboard_callbacks = False
 
         self.surfaces = {}
+        self.surface_colors = {}
+        self.surface_normal_outward = {}
+        self.normal_orientation = False
+        self.triangle_edges = False
         self.actors = {}
         self.arrows = {}
         self.hidden = set()  # kinds of meshes not shown, "coil" or "electrode"
@@ -117,6 +129,7 @@ class Viewport:
         self.handle_picker.PickFromListOn()
         self.plane_grab = None  # (press position, handle direction on screen)
         self.point_pick = False
+        self.point_pick_surface = None
         self.on_plane_drag_begin = None
         self.on_plane_drag = None
         self.on_plane_drag_end = None
@@ -124,6 +137,15 @@ class Viewport:
 
         self.plt.add_callback("LeftButtonPress", self._on_click)
         self.plt.show(interactive=False)
+        self.reference_distance = self.plt.camera.GetDistance()
+        self.reference_parallel_scale = self.plt.camera.GetParallelScale()
+        self.camera_readout = vtkTextActor()
+        self.camera_readout.SetPosition(10, 10)
+        self.camera_readout.GetTextProperty().SetFontSize(16)
+        self.camera_readout.GetTextProperty().SetColor(0.11, 0.13, 0.15)
+        self.camera_readout.SetVisibility(False)
+        self.plt.renderer.AddViewProp(self.camera_readout)
+        self.plt.camera.AddObserver("ModifiedEvent", self._update_camera_readout)
         # Azimuth/elevation rotation keeps the view-up direction natural.
         self.plt.user_mode("Terrain")
         # presses on coils and electrodes are handled before vtk sees them
@@ -139,9 +161,16 @@ class Viewport:
 
     def set_theme(self, name):
         top, bottom, self.text_color = VIEW_COLORS[name]
+        self.edge_color = VIEW_EDGE_COLORS[name]
         self.plt.background(top, bottom)
+        self.camera_readout.GetTextProperty().SetColor(
+            *((0.11, 0.13, 0.15) if name == "light" else (0.85, 0.87, 0.88))
+        )
         if self.surfaces:
             self._set_axes()
+        if self.triangle_edges:
+            for mesh in self.surfaces.values():
+                self._set_triangle_edges(mesh)
         for arrow in self.arrows.values():
             arrow.color(self.text_color)
         self.render()
@@ -150,23 +179,37 @@ class Viewport:
         self.plt.screenshot(str(path))
 
     # head model
-    def set_surfaces(self, surfaces, visible=()):
+    def set_surfaces(self, surfaces, visible=(), colors=None):
         from vedo import Mesh
 
+        colors = colors or {}
         for mesh in self.surfaces.values():
             self.plt.remove(mesh)
         self.clear_field()
 
         self.surfaces = {}
+        self.surface_colors = {}
+        self.surface_normal_outward = {}
         for i, (name, (P, t)) in enumerate(surfaces.items()):
-            color = TISSUE_COLORS.get(
-                name.lower(), FALLBACK_COLORS[i % len(FALLBACK_COLORS)]
+            color = colors.get(
+                name,
+                TISSUE_COLORS.get(
+                    name.lower(), FALLBACK_COLORS[i % len(FALLBACK_COLORS)]
+                ),
             )
+            if isinstance(color, list):
+                color = tuple(color)
             mesh = Mesh([P, t]).color(color).lighting("default")
             mesh.name = f"tissue:{name}"
             mesh.actor.SetVisibility(name in visible)
+            if self.triangle_edges:
+                self._set_triangle_edges(mesh)
             self.surfaces[name] = mesh
+            self.surface_colors[name] = color
             self.plt.add(mesh)
+
+        if self.normal_orientation:
+            self._apply_normal_orientation()
 
         P = np.vstack([P for P, _ in surfaces.values()])
         half = np.max(np.abs(P)) if len(P) else 0.1
@@ -175,6 +218,44 @@ class Viewport:
         self.size = 2.5 * self.half
         self._set_axes()
         self.reset_view()
+
+    def set_normal_orientation(self, visible):
+        self.normal_orientation = bool(visible)
+        self._apply_normal_orientation()
+        self.render()
+
+    def _apply_normal_orientation(self):
+        for name, mesh in self.surfaces.items():
+            if self.normal_orientation:
+                if name not in self.surface_normal_outward:
+                    alignment = mesh_radial_alignment(mesh.vertices, mesh.cells)
+                    self.surface_normal_outward[name] = (alignment > 0).astype(np.uint8)
+                mesh.celldata["normal_outward"] = self.surface_normal_outward[name]
+                mesh.cmap(
+                    [NORMAL_INWARD_COLOR, NORMAL_OUTWARD_COLOR],
+                    "normal_outward",
+                    on="cells",
+                    vmin=0,
+                    vmax=1,
+                )
+            else:
+                mesh.actor.GetMapper().ScalarVisibilityOff()
+                mesh.color(self.surface_colors[name])
+
+    def set_triangle_edges(self, visible):
+        self.triangle_edges = bool(visible)
+        for mesh in self.surfaces.values():
+            self._set_triangle_edges(mesh)
+        self.render()
+
+    def _set_triangle_edges(self, mesh):
+        prop = mesh.actor.GetProperty()
+        if self.triangle_edges:
+            prop.SetEdgeColor(*self.edge_color)
+            prop.SetLineWidth(1.0)
+            prop.EdgeVisibilityOn()
+        else:
+            prop.EdgeVisibilityOff()
 
     def _set_axes(self):
         from vedo import Axes
@@ -325,7 +406,11 @@ class Viewport:
         name = getattr(event.actor, "name", None)
         kind = name.split(":", 1)[0] if isinstance(name, str) else ""
         if self.point_pick:
-            if kind in ("tissue", "field") and self.on_point:
+            on_pick_surface = (
+                self.point_pick_surface is None
+                or name == f"tissue:{self.point_pick_surface}"
+            )
+            if kind in ("tissue", "field") and on_pick_surface and self.on_point:
                 self.on_point(np.array(event.picked3d))
             return
         if self.on_select:
@@ -458,11 +543,13 @@ class Viewport:
                 self.handle_picker.AddPickList(actor.actor)
         self.render()
 
-    def start_point_pick(self):
+    def start_point_pick(self, surface=None):
         self.point_pick = True
+        self.point_pick_surface = surface
 
     def stop_point_pick(self):
         self.point_pick = False
+        self.point_pick_surface = None
 
     def _to_display(self, point):
         renderer = self.plt.renderer
@@ -487,30 +574,94 @@ class Viewport:
         return True
 
     # results
-    def show_field(self, P, t, values, cmap, vmin, vmax, label):
+    def show_field(self, P, fields, cmap, vmin, vmax, label):
         from vedo import Mesh, ScalarBar
 
         self.clear_field()
-        mesh = Mesh([P, t])
-        mesh.name = "field"
-        mesh.celldata["values"] = values
-        mesh.cmap(cmap, "values", on="cells", vmin=vmin, vmax=vmax)
-        self.field = mesh
-        self.scalar_bar = ScalarBar(mesh, title=label, c=self.text_color, font_size=18)
+        self.field = []
+        for i, (triangles, values, opacity) in enumerate(fields):
+            mesh = Mesh([P, triangles])
+            mesh.name = f"field:{i}"
+            mesh.celldata["values"] = values
+            mesh.cmap(cmap, "values", on="cells", vmin=vmin, vmax=vmax)
+            mesh.alpha(opacity)
+            self.field.append(mesh)
+            self.plt.add(mesh)
+
+        self.scalar_bar = ScalarBar(
+            self.field[0], title=label, c=self.text_color, font_size=18
+        )
         for surface in self.surfaces.values():
             surface.actor.SetVisibility(False)
-        self.plt.add(mesh)
         self.plt.add(self.scalar_bar)
         self.render()
 
     def clear_field(self):
         if self.field is not None:
-            self.plt.remove(self.field)
+            for mesh in self.field:
+                self.plt.remove(mesh)
             self.plt.remove(self.scalar_bar)
         self.field = None
         self.scalar_bar = None
 
     # camera
+    def camera_settings(self):
+        camera = self.plt.camera
+        direction = np.asarray(camera.GetPosition()) - camera.GetFocalPoint()
+        horizontal = np.hypot(direction[0], direction[1])
+        altitude = np.degrees(np.arctan2(direction[2], horizontal))
+        if horizontal < np.linalg.norm(direction) * 1e-12:
+            up = camera.GetViewUp()
+            sign = -1 if altitude > 0 else 1
+            azimuth = np.degrees(np.arctan2(sign * up[1], sign * up[0]))
+        else:
+            azimuth = np.degrees(np.arctan2(direction[1], direction[0]))
+        if camera.GetParallelProjection():
+            zoom = self.reference_parallel_scale / camera.GetParallelScale()
+        else:
+            zoom = self.reference_distance / camera.GetDistance()
+        return azimuth, altitude, zoom
+
+    def set_camera_settings(self, azimuth, altitude, zoom):
+        camera = self.plt.camera
+        azimuth, altitude = np.radians([azimuth, altitude])
+        direction = np.array(
+            [
+                np.cos(altitude) * np.cos(azimuth),
+                np.cos(altitude) * np.sin(azimuth),
+                np.sin(altitude),
+            ]
+        )
+        up = (
+            -np.sin(altitude) * np.cos(azimuth),
+            -np.sin(altitude) * np.sin(azimuth),
+            np.cos(altitude),
+        )
+        focal = np.asarray(camera.GetFocalPoint())
+        distance = (
+            camera.GetDistance()
+            if camera.GetParallelProjection()
+            else self.reference_distance / zoom
+        )
+        camera.SetPosition(*(focal + direction * distance))
+        camera.SetViewUp(*up)
+        if camera.GetParallelProjection():
+            camera.SetParallelScale(self.reference_parallel_scale / zoom)
+        self.plt.renderer.ResetCameraClippingRange()
+        self.render()
+
+    def _update_camera_readout(self, *_):
+        azimuth, altitude, zoom = self.camera_settings()
+        self.camera_readout.SetInput(
+            f"Azimuth: {azimuth:.2f} deg\n"
+            f"Altitude: {altitude:.2f} deg\nZoom: {zoom:.5f}x"
+        )
+
+    def show_camera_readout(self, visible):
+        self._update_camera_readout()
+        self.camera_readout.SetVisibility(visible)
+        self.render()
+
     def view(self, flag):
         position, up = VIEW_PRESETS[flag]
         camera = self.plt.camera
@@ -526,6 +677,9 @@ class Viewport:
         camera.SetPosition(1, -1.2, 0.6)
         camera.SetViewUp(0, 0, 1)
         self.plt.renderer.ResetCamera()
+        self.reference_distance = camera.GetDistance()
+        self.reference_parallel_scale = camera.GetParallelScale()
+        self._update_camera_readout()
         self.render()
 
     def close(self):

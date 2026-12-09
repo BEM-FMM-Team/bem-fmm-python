@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDoubleSpinBox,
     QFileDialog,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
     QListWidgetItem,
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
     QSlider,
     QStyle,
     QTableWidgetItem,
+    QWidget,
 )
 
 from bemfmm.coils import (
@@ -38,14 +40,14 @@ from bemfmm.coils.rotation import axis_twist, quat_to_xyz
 from bemfmm.conductivity import conductivity, find_conductivity
 from bemfmm.constants import eps0
 from bemfmm.electrode import montage_problem
-from bemfmm.export import export_matlab
-from bemfmm.model import (
-    HeadModel,
-    check_shells,
-    default_index,
-    read_index,
-    write_index,
+from bemfmm.electrode_shapes import (
+    builtin_shapes,
+    default_polygon_size_mm,
+    load_personal_shapes,
+    save_personal_shape,
 )
+from bemfmm.export import export_matlab
+from bemfmm.model import check_shells, default_index, read_index, write_index
 from bemfmm.planes import Plane, axis_planes, same_planes
 from bemfmm.plot.slice import LOG_FACTOR, load_slices
 from bemfmm.project import Project, copy_project
@@ -57,6 +59,7 @@ from bemfmm.solvers.tms import TMSOptions
 from . import plots, theme
 from .dialogs import (
     MESH_FILTER,
+    CameraDialog,
     CoilParamsDialog,
     ExportDialog,
     ProjectDialog,
@@ -66,10 +69,12 @@ from .dialogs import (
     new_project_from_surfaces,
     open_project_folder,
 )
+from .electrode_shape_dialog import ElectrodeShapeDialog
 from .field_display import (
     AUTO_COLOR_PERCENTILES,
     charge_density_display_scale,
     percentile_color_limits,
+    selected_result_values,
 )
 from .plots import PlotPanel
 from .settings import Settings
@@ -216,13 +221,28 @@ class MainWindow(QMainWindow):
 
         self.updating = False
         self.edit_session = None
+        self.electrode_shape_path = Path.home() / ".bemfmm" / "electrode_shapes.json"
+        self.electrode_shapes = builtin_shapes()
+        try:
+            personal = load_personal_shapes(self.electrode_shape_path)
+        except (OSError, ValueError) as error:
+            # a broken shapes file costs the custom shapes, not the start
+            QMessageBox.warning(
+                self,
+                "Electrode shapes",
+                f"Skipped {self.electrode_shape_path}: {error}",
+            )
+            personal = {}
+        self.electrode_shapes.update(personal)
         self.target_point = None
         self.aim_id = None  # coil the picked target is for
+        self.placing_electrode = False
         self.display = {}
         self.run_started = datetime.now()
         self.solver_settings = {m: p["Default"] for m, p in SOLVER_PRESETS.items()}
         self.field_drawn = False
         self.result_tissue = "gm"  # tissue results open on, the last one picked
+        self.result_tissue_controls = {}
         self.solver_mode = None  # mode the solver boxes currently hold
 
         if no_3d:
@@ -316,7 +336,15 @@ class MainWindow(QMainWindow):
         for box in (ui.electrodeX, ui.electrodeY, ui.electrodeZ):
             spin(box, -300.0, 300.0, 2, 0.5)
         spin(ui.electrodeRadius, 0.5, 50.0, 2, 0.5)
+        for box in (ui.electrodeScaleX, ui.electrodeScaleY):
+            spin(box, 10.0, 500.0, 0, 10.0)
+            box.setSuffix("%")
+        spin(ui.electrodeRotation, -180.0, 180.0, 1, 5.0)
+        ui.electrodeRotation.setSuffix(" deg")
+        ui.electrodeRotation.setWrapping(True)
         spin(ui.electrodeVoltage, -100.0, 100.0, 3, 0.1)
+        for shape in self.electrode_shapes.values():
+            ui.electrodeShape.addItem(shape["name"], shape)
 
         for box in (ui.planeNx, ui.planeNy, ui.planeNz):
             spin(box, -100.0, 100.0, 3, 0.1)
@@ -363,6 +391,7 @@ class MainWindow(QMainWindow):
             for widget in (
                 ui.aimButton,
                 ui.showResultButton,
+                ui.addElectrodeButton,
             ):
                 widget.setEnabled(False)
                 widget.setToolTip("Needs the 3D view")
@@ -374,6 +403,10 @@ class MainWindow(QMainWindow):
                 ui.actionViewLeft,
                 ui.actionViewRight,
                 ui.actionResetView,
+                ui.actionNormalOrientation,
+                ui.actionTriangleEdges,
+                ui.actionSetCameraView,
+                ui.actionShowCameraReadout,
                 ui.actionSaveImage,
             ):
                 action.setEnabled(False)
@@ -410,6 +443,10 @@ class MainWindow(QMainWindow):
         ui.actionViewLeft.triggered.connect(lambda: self.viewport.view("left"))
         ui.actionViewRight.triggered.connect(lambda: self.viewport.view("right"))
         ui.actionResetView.triggered.connect(self.viewport.reset_view)
+        ui.actionNormalOrientation.toggled.connect(self.viewport.set_normal_orientation)
+        ui.actionTriangleEdges.toggled.connect(self.viewport.set_triangle_edges)
+        ui.actionSetCameraView.triggered.connect(self.set_camera_view)
+        ui.actionShowCameraReadout.toggled.connect(self.viewport.show_camera_readout)
         ui.actionRun.triggered.connect(self.run)
         ui.actionSphere.triggered.connect(self.run_sphere)
         ui.actionDipole.triggered.connect(self.run_dipole)
@@ -460,7 +497,12 @@ class MainWindow(QMainWindow):
         for box in (ui.electrodeX, ui.electrodeY, ui.electrodeZ):
             box.valueChanged.connect(self.electrode_position_edited)
         ui.electrodeRadius.valueChanged.connect(self.electrode_radius_edited)
+        ui.electrodeScaleX.valueChanged.connect(self.electrode_transform_edited)
+        ui.electrodeScaleY.valueChanged.connect(self.electrode_transform_edited)
+        ui.electrodeRotation.valueChanged.connect(self.electrode_transform_edited)
         ui.electrodeVoltage.valueChanged.connect(self.electrode_voltage_edited)
+        ui.electrodeShape.currentIndexChanged.connect(self.electrode_shape_edited)
+        ui.designElectrodeShape.clicked.connect(self.design_electrode_shape)
 
         ui.planeList.currentRowChanged.connect(self.plane_selected)
         ui.addPlaneButton.clicked.connect(self.add_plane)
@@ -502,7 +544,6 @@ class MainWindow(QMainWindow):
 
         # results
         ui.resultField.currentIndexChanged.connect(self.result_selection_changed)
-        ui.resultTissue.currentIndexChanged.connect(self.result_selection_changed)
         ui.resultColormap.currentIndexChanged.connect(self.update_result_view)
         ui.autoRange.toggled.connect(self.auto_range_toggled)
         ui.rangeLowPercentile.valueChanged.connect(self.range_percentile_changed)
@@ -564,6 +605,20 @@ class MainWindow(QMainWindow):
                 "Copy it to keep setups and runs in the project."
             )
         ui.projectName.setText(text)
+        if project.deduplicate_interfaces:
+            ui.tissueHint.setText(
+                "Shared triangles are merged into one interface. The Outside "
+                "column applies only to facets without a matching tissue surface."
+            )
+        else:
+            ui.tissueHint.setText(
+                "Each tissue is a closed surface. Outside is the tissue just "
+                "beyond that surface, FreeSpace for air."
+            )
+        if project.smooth_nonmanifold:
+            ui.tissueHint.setText(
+                ui.tissueHint.text() + " Non-manifold Taubin smoothing is enabled."
+            )
         ui.copyProjectButton.setEnabled(project.index_path.is_file())
         self.ui.outputDir.setText(self.output_dir())
         self.fill_project_setups()
@@ -644,7 +699,8 @@ class MainWindow(QMainWindow):
             with busy():
                 self.statusBar().showMessage(f"Loading {index_path}")
                 QApplication.processEvents()
-                model = HeadModel.load(index_path, verbose=False)
+                project = self.project or Project.for_index(index_path)
+                model = project.model(index_path=index_path, verbose=False)
         except (OSError, ValueError, RuntimeError) as error:
             QMessageBox.warning(self, "Could not load the model", str(error))
             self.statusBar().clearMessage()
@@ -664,7 +720,10 @@ class MainWindow(QMainWindow):
             skin = (outer or names)[0]
         target = ui.targetCombo.currentText()
         if target not in names:
-            target = next((t for t in ("wm", "gm") if t in names), names[-1])
+            target = next(
+                (t for t in ("wm", "gm", "Cerebrum_grey_matter") if t in names),
+                names[-1],
+            )
 
         # combos keep their tissue when the new model has it
         values = {}
@@ -677,6 +736,7 @@ class MainWindow(QMainWindow):
             self.viewport.set_surfaces(
                 {name: model.surface(name) for name in names},
                 visible=[values[self.placement_combo()]],
+                colors=model.tissue_colors,
             )
 
         self.updating = True
@@ -707,7 +767,9 @@ class MainWindow(QMainWindow):
         # signed distance of every coil center above its placement surface
         if not self.stim.coils:
             return {}
-        surface = Surface(*self.model.surface(self.ui.coilSurfaceCombo.currentText()))
+        surface = Surface(
+            *self.placement_surface(self.ui.coilSurfaceCombo.currentText())
+        )
         heights = {}
         for id, coil in self.stim.coils.items():
             _, center, normal = surface.nearest(coil.com)
@@ -719,7 +781,7 @@ class MainWindow(QMainWindow):
         if not self.stim.electrodes:
             return
         name = self.ui.electrodeSurfaceCombo.currentText()
-        self.stim.set_surface(*self.model.surface(name))
+        self.stim.set_surface(*self.placement_surface(name))
         moved = [
             id
             for id, electrode in self.stim.electrodes.items()
@@ -772,7 +834,7 @@ class MainWindow(QMainWindow):
             table.setItem(row, 0, item)
 
             box = QDoubleSpinBox()
-            spin(box, 0.0, 1000.0, 4, 0.01)
+            spin(box, 0.0, 1000.0, 8, 0.00001)
             box.setValue(cond)
             box.setFrame(False)
             box.valueChanged.connect(self.tissue_edited)
@@ -857,11 +919,21 @@ class MainWindow(QMainWindow):
     def default_conductivities(self):
         # one undo step, tissues not in the list keep their value
         shells, unknown = {}, []
+        project_shells = (
+            read_index(self.project.index_path)
+            if self.project and self.project.deduplicate_interfaces
+            else {}
+        )
         for name, (cond, outside, path) in self.read_tissue_table().items():
-            entry = find_conductivity(name)
-            if entry is None:
+            if name in project_shells:
+                default = project_shells[name][0]
+            else:
+                entry = find_conductivity(name)
+                default = entry.value if entry else None
+            if default is None:
                 unknown.append(name)
-            shells[name] = (entry.value if entry else cond, outside, path)
+                default = cond
+            shells[name] = (default, outside, path)
         if shells != self.shells:
             self.commit_tissues(shells, refill=True)
         message = "Conductivities set from the default list"
@@ -1065,11 +1137,20 @@ class MainWindow(QMainWindow):
         # what coils or electrodes of the current mode sit on
         return self.placement_combo().currentText()
 
+    def placement_surface(self, name):
+        skin = self.project.skin if self.project else self.settings["skin"]
+        if (
+            name == skin
+            and self.model.outside[self.model.tissue_id(name)] == "FreeSpace"
+        ):
+            return self.model.surface_air(name)
+        return self.model.surface(name)
+
     def apply_surfaces(self):
         if self.model is None or self.surface not in self.model.names:
             return
         name = self.surface
-        self.stim.set_surface(*self.model.surface(name))
+        self.stim.set_surface(*self.placement_surface(name))
         self.viewport.set_pick_surface(name)
         if name in self.display:
             self.display[name][0].setChecked(True)
@@ -1097,7 +1178,7 @@ class MainWindow(QMainWindow):
             align in self.model.names
             and align != self.ui.coilSurfaceCombo.currentText()
         ):
-            self.stim.set_align(*self.model.surface(align))
+            self.stim.set_align(*self.placement_surface(align))
         else:
             self.stim.set_align()
 
@@ -1189,7 +1270,11 @@ class MainWindow(QMainWindow):
 
     def escape(self):
         # leaves target or point picking first, then clears the selection
-        if self.ui.aimButton.isChecked() or self.ui.pickPlaneButton.isChecked():
+        if (
+            self.ui.aimButton.isChecked()
+            or self.ui.pickPlaneButton.isChecked()
+            or self.placing_electrode
+        ):
             self.stop_modes()
         else:
             self.stim_list().setCurrentRow(-1)
@@ -1202,8 +1287,12 @@ class MainWindow(QMainWindow):
         return super().eventFilter(watched, event)
 
     def stop_modes(self):
-        # leaving target picking any other way than Place coil cancels it
+        # Cancel any in-progress target or surface-pick interaction.
         self.target_point = None
+        if self.placing_electrode:
+            self.placing_electrode = False
+            self.viewport.stop_point_pick()
+            self.statusBar().clearMessage()
         if self.ui.aimButton.isChecked():
             self.ui.aimButton.setChecked(False)
         self.ui.pickPlaneButton.setChecked(False)
@@ -1399,10 +1488,22 @@ class MainWindow(QMainWindow):
 
     # electrodes
     def add_electrode(self):
-        if self.model is None:
+        if self.model is None or not self.viewport.available:
             return
         self.stop_modes()
-        self.stim.add_electrode()
+        self.edit_session = None
+        surface = self.ui.electrodeSurfaceCombo.currentText()
+        self.placing_electrode = True
+        self.viewport.start_point_pick(surface)
+        self.statusBar().showMessage(
+            f"Click on {surface} to place the electrode. Press Esc to cancel."
+        )
+
+    def place_electrode(self, point):
+        self.placing_electrode = False
+        self.viewport.stop_point_pick()
+        self.statusBar().clearMessage()
+        self.stim.add_electrode(xyz=point)
         self.edit_session = None
         self.mark_dirty()
         self.refresh_lists()
@@ -1449,7 +1550,26 @@ class MainWindow(QMainWindow):
         ui.electrodeY.setValue(electrode.center[1] * 1000)
         ui.electrodeZ.setValue(electrode.center[2] * 1000)
         ui.electrodeRadius.setValue(electrode.radius * 1000)
+        ui.electrodeScaleX.setValue(electrode.scale_x * 100)
+        ui.electrodeScaleY.setValue(electrode.scale_y * 100)
+        ui.electrodeRotation.setValue(electrode.rotation_deg)
         ui.electrodeVoltage.setValue(electrode.voltage)
+        shape_index = next(
+            (
+                index
+                for index in range(ui.electrodeShape.count())
+                if ui.electrodeShape.itemData(index)["name"].casefold()
+                == electrode.shape["name"].casefold()
+            ),
+            -1,
+        )
+        if shape_index < 0:
+            ui.electrodeShape.addItem(electrode.shape["name"], electrode.shape)
+            shape_index = ui.electrodeShape.count() - 1
+        else:
+            ui.electrodeShape.setItemData(shape_index, electrode.shape)
+        ui.electrodeShape.setCurrentIndex(shape_index)
+        ui.electrodeRadius.setEnabled("base_radius" not in electrode.shape)
         self.updating = False
 
     def electrode_position_edited(self):
@@ -1470,6 +1590,68 @@ class MainWindow(QMainWindow):
             return
         self.begin_edit(f"electrode:{id}")
         self.stim.set_radius(id, self.ui.electrodeRadius.value() / 1000)
+
+    def electrode_transform_edited(self, *args):
+        id = self.current_id(self.ui.electrodeList)
+        if self.updating or id is None:
+            return
+        self.begin_edit(f"electrode:{id}")
+        self.stim.set_electrode_transform(
+            id,
+            scale_x=self.ui.electrodeScaleX.value() / 100,
+            scale_y=self.ui.electrodeScaleY.value() / 100,
+            rotation_deg=self.ui.electrodeRotation.value(),
+        )
+
+    def electrode_shape_edited(self, index):
+        id = self.current_id(self.ui.electrodeList)
+        if self.updating or id is None or index < 0:
+            return
+        shape = self.ui.electrodeShape.itemData(index)
+        if shape == self.stim.electrodes[id].shape:
+            return
+        self.begin_edit(f"electrode:{id}")
+        self.stim.set_shape(id, shape)
+        self.ui.electrodeRadius.setEnabled("base_radius" not in shape)
+
+    def design_electrode_shape(self):
+        id = self.current_id(self.ui.electrodeList)
+        if id is None:
+            return
+        electrode = self.stim.electrodes[id]
+        default_size_mm = (
+            default_polygon_size_mm(self.stim.surface.P)
+            if self.stim.surface is not None
+            else 10.0
+        )
+        dialog = ElectrodeShapeDialog(
+            electrode.shape, self, default_size_mm=default_size_mm
+        )
+        if dialog.exec() != QDialog.Accepted:
+            return
+        try:
+            shape = save_personal_shape(self.electrode_shape_path, dialog.shape)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Electrode footprint", str(error))
+            return
+        self.electrode_shapes[shape["name"]] = shape
+        index = next(
+            (
+                index
+                for index in range(self.ui.electrodeShape.count())
+                if self.ui.electrodeShape.itemData(index)["name"].casefold()
+                == shape["name"].casefold()
+            ),
+            -1,
+        )
+        if index < 0:
+            self.ui.electrodeShape.addItem(shape["name"], shape)
+            index = self.ui.electrodeShape.count() - 1
+        else:
+            self.ui.electrodeShape.setItemText(index, shape["name"])
+            self.ui.electrodeShape.setItemData(index, shape)
+        self.ui.electrodeShape.setCurrentIndex(index)
+        self.electrode_shape_edited(index)
 
     def electrode_voltage_edited(self):
         id = self.current_id(self.ui.electrodeList)
@@ -1620,6 +1802,9 @@ class MainWindow(QMainWindow):
             self.statusBar().clearMessage()
 
     def plane_point_picked(self, point):
+        if self.placing_electrode:
+            self.place_electrode(point)
+            return
         row = self.current_plane()
         if row is not None:
             self.replace_plane(Plane(self.stim.planes[row].normal, point))
@@ -1785,7 +1970,7 @@ class MainWindow(QMainWindow):
         electrode_surface = self.ui.electrodeSurfaceCombo.currentText()
         if scene.electrodes and electrode_surface != self.surface:
             # electrodes snap to their own surface in a TMS setup
-            self.stim.set_surface(*self.model.surface(electrode_surface))
+            self.stim.set_surface(*self.placement_surface(electrode_surface))
         for electrode in scene.electrodes:
             self.stim.insert_electrode(electrode)
         self.apply_surfaces()
@@ -1899,6 +2084,16 @@ class MainWindow(QMainWindow):
             return str(self.index_file)
         path = run_dir / "tissue_index.yaml"
         write_index(path, self.applied_shells)
+        if self.project is not None:
+            Project(
+                run_dir,
+                name=self.project.name,
+                skin=self.project.skin,
+                flip_xy=self.project.flip_xy,
+                deduplicate_interfaces=self.project.deduplicate_interfaces,
+                tissue_colors=dict(self.project.tissue_colors),
+                smooth_nonmanifold=self.project.smooth_nonmanifold,
+            ).save()
         return str(path)
 
     def run(self):
@@ -2107,14 +2302,46 @@ class MainWindow(QMainWindow):
                 if name == "c":
                     _, unit = charge_density_display_scale(result.fields[name] * eps0)
                 ui.resultField.addItem(f"{label} ({unit})", name)
-        ui.resultTissue.clear()
-        ui.resultTissue.addItems(result.tissues)
-        for tissue in (self.result_tissue, "gm"):
-            if tissue in result.tissues:
-                ui.resultTissue.setCurrentText(tissue)
-                break
-        else:
-            ui.resultTissue.setCurrentIndex(len(result.tissues) - 1)
+        ui.resultTissues.clear()
+        self.result_tissue_controls = {}
+        selected_tissue = next(
+            (
+                tissue
+                for tissue in (self.result_tissue, "gm", "Cerebrum_grey_matter")
+                if tissue in result.tissues
+            ),
+            result.tissues[-1] if result.tissues else None,
+        )
+        for tissue in result.tissues:
+            row = QWidget(ui.resultTissues)
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(2, 0, 2, 0)
+            checkbox = QCheckBox(tissue, row)
+            checkbox.setChecked(tissue == selected_tissue)
+            slider = QSlider(Qt.Orientation.Horizontal, row)
+            slider.setRange(0, 100)
+            slider.setValue(100)
+            slider.setToolTip(f"Opacity for {tissue}")
+            opacity_label = QLabel("100%", row)
+            opacity_label.setAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
+            opacity_label.setFixedWidth(36)
+            row_layout.addWidget(checkbox)
+            row_layout.addWidget(slider, 1)
+            row_layout.addWidget(opacity_label)
+            item = QListWidgetItem()
+            item.setSizeHint(row.sizeHint())
+            ui.resultTissues.addItem(item)
+            ui.resultTissues.setItemWidget(item, row)
+            self.result_tissue_controls[tissue] = (checkbox, slider)
+            checkbox.toggled.connect(
+                lambda checked, name=tissue: self.result_tissue_toggled(name, checked)
+            )
+            slider.valueChanged.connect(
+                lambda value, label=opacity_label: label.setText(f"{value}%")
+            )
+            slider.valueChanged.connect(self.update_result_view)
         self.updating = False
 
         electrodes = info.get("electrodes", [])
@@ -2183,7 +2410,8 @@ class MainWindow(QMainWindow):
             label.setText("-")
         self.updating = True
         ui.resultField.clear()
-        ui.resultTissue.clear()
+        ui.resultTissues.clear()
+        self.result_tissue_controls = {}
         self.updating = False
         ui.rangeLowValue.setText("")
         ui.rangeHighValue.setText("")
@@ -2211,10 +2439,12 @@ class MainWindow(QMainWindow):
 
     def result_values(self):
         name = self.ui.resultField.currentData()
-        tissue = self.ui.resultTissue.currentText()
-        if self.result is None or name is None or not tissue:
+        tissues = self.selected_result_tissues()
+        if self.result is None or name is None:
             return None, None, None
-        values = self.result.on(name, tissue)
+        values = selected_result_values(self.result, name, tissues)
+        if values is None:
+            return None, None, None
         unit = FIELD_LABELS[name][1]
         if name == "c":
             # c is normalized by eps0; display the physical charge density.
@@ -2222,12 +2452,33 @@ class MainWindow(QMainWindow):
             values = values * eps0 * scale
         return name, values, unit
 
+    def selected_result_tissues(self):
+        return [
+            tissue
+            for tissue, (checkbox, _) in self.result_tissue_controls.items()
+            if checkbox.isChecked()
+        ]
+
+    def result_tissue_toggled(self, tissue, checked):
+        if checked:
+            self.result_tissue = tissue
+        else:
+            tissues = self.selected_result_tissues()
+            if tissues and self.result_tissue == tissue:
+                self.result_tissue = tissues[0]
+        self.result_selection_changed()
+
     def result_selection_changed(self):
         if self.updating:
             return
-        self.result_tissue = self.ui.resultTissue.currentText()
+        tissues = self.selected_result_tissues()
+        if tissues and self.result_tissue not in tissues:
+            self.result_tissue = tissues[0]
         name, values, unit = self.result_values()
         if values is None:
+            self.ui.rangeLowValue.clear()
+            self.ui.rangeHighValue.clear()
+            self.update_result_view()
             return
         label, _ = FIELD_LABELS[name]
         self.ui.resultField.setItemText(
@@ -2271,9 +2522,31 @@ class MainWindow(QMainWindow):
             return
         name, values, unit = self.result_values()
         if values is None:
+            if self.field_drawn:
+                self.viewport.clear_field()
+                self.apply_display()
+                self.field_drawn = False
+                self.show_items()
             return
         label, _ = FIELD_LABELS[name]
-        tissue = self.ui.resultTissue.currentText()
+        tissues = self.selected_result_tissues()
+        field_data = []
+        scale = 1.0
+        if name == "c":
+            scale = (
+                eps0 * charge_density_display_scale(self.result.fields[name] * eps0)[0]
+            )
+        for tissue in tissues:
+            tissue_values = self.result.on(name, tissue)
+            if name == "c":
+                tissue_values = tissue_values * scale
+            field_data.append(
+                (
+                    self.result.triangles(tissue),
+                    tissue_values,
+                    self.result_tissue_controls[tissue][1].value() / 100,
+                )
+            )
         with busy():
             low, high = percentile_color_limits(
                 values,
@@ -2282,8 +2555,7 @@ class MainWindow(QMainWindow):
             )
             self.viewport.show_field(
                 self.result.P,
-                self.result.t[self.result.facets(tissue)],
-                values,
+                field_data,
                 self.ui.resultColormap.currentText(),
                 low,
                 high,
@@ -2291,7 +2563,8 @@ class MainWindow(QMainWindow):
             )
         self.field_drawn = True
         self.show_items()
-        self.statusBar().showMessage(f"{label} on {tissue}", 5000)
+        tissue_label = tissues[0] if len(tissues) == 1 else f"{len(tissues)} tissues"
+        self.statusBar().showMessage(f"{label} on {tissue_label}", 5000)
 
     def show_items(self, *_):
         # the coils or electrodes of the mode, over a result only when asked
@@ -2550,6 +2823,11 @@ class MainWindow(QMainWindow):
 
     def run_dipole(self):
         QProcess.startDetached(sys.executable, ["-m", "bemfmm", "dipole"])
+
+    def set_camera_view(self):
+        dialog = CameraDialog(self.viewport.camera_settings(), self)
+        if dialog.exec() == QDialog.Accepted:
+            self.viewport.set_camera_settings(*dialog.values())
 
     def viewer_help(self):
         box = QMessageBox(self)

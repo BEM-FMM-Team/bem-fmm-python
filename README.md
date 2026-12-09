@@ -78,7 +78,7 @@ bemfmm tes --setup setup.json --tissue-index my_model/tissue_index.yaml
 bemfmm tms --setup setup.json --slices   # also save E-field slices
 bemfmm slices __output__ --planes 30 -12 54   # slices for a saved result, mm
 bemfmm show __output__              # plot windows for a saved result
-bemfmm sphere                       # three layer sphere in a uniform field
+bemfmm sphere                       # four layer sphere in a uniform field
 bemfmm dipole                       # primary field of a dipole on a skull
 bemfmm export-matlab --out CombinedMesh.mat
 ```
@@ -158,7 +158,7 @@ shells:
 
 ## Sphere model
 
-`src/bemfmm/assets/sphere_3L` is the three layer sphere (radii 42, 36, 28, 25 mm)
+`src/bemfmm/assets/sphere_3L` is the four layer sphere (radii 42, 36, 28, 25 mm)
 used by `bemfmm sphere`, as stl files with a tissue index. It opens in the gui and
 works with every command, for example `bemfmm tes --project src/bemfmm/assets/sphere_3L`.
 `scripts/make_sphere_model.py` regenerates it.

@@ -1,13 +1,16 @@
 from .mesh_areas import mesh_areas
+from .mesh_combine_interfaces import mesh_combine_interfaces
 from .mesh_combine_simple import mesh_combine_simple
 from .mesh_connee import mesh_connee
 from .mesh_cross_section import mesh_cross_section
 from .mesh_fix import mesh_fix
 from .mesh_imprint import mesh_imprint
+from .mesh_imprint_footprints import mesh_imprint_footprints
 from .mesh_laplace3D import mesh_laplace3D
 from .mesh_laplace_normals import mesh_laplace_normals
 from .mesh_neighbors import mesh_neighbors
 from .mesh_normals import mesh_normals
+from .mesh_orientation import mesh_orient_radial, mesh_radial_alignment
 from .mesh_ray import mesh_ray
 from .mesh_refiner import mesh_refiner
 from .mesh_refiner_light import mesh_refiner_light
@@ -16,6 +19,7 @@ from .mesh_rotate1 import mesh_rotate1
 from .mesh_rotate2 import mesh_rotate2
 from .mesh_simpqual import mesh_simpqual
 from .mesh_surface import mesh_surface
+from .mesh_taubin_smooth_nonmanifold import mesh_taubin_smooth_nonmanifold
 from .mesh_tri import mesh_tri
 from .mesh_tricenter import mesh_tricenter
 from .meshcoil import meshcoil

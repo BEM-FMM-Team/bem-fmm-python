@@ -3,7 +3,7 @@
 ################################################################################
 ## Form generated from reading UI file 'main_window.ui'
 ##
-## Created by: Qt User Interface Compiler version 6.11.2
+## Created by: Qt User Interface Compiler version 6.11.1
 ##
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
@@ -137,6 +137,17 @@ class Ui_MainWindow(object):
         self.actionViewRight.setObjectName("actionViewRight")
         self.actionResetView = QAction(MainWindow)
         self.actionResetView.setObjectName("actionResetView")
+        self.actionSetCameraView = QAction(MainWindow)
+        self.actionSetCameraView.setObjectName("actionSetCameraView")
+        self.actionShowCameraReadout = QAction(MainWindow)
+        self.actionShowCameraReadout.setObjectName("actionShowCameraReadout")
+        self.actionShowCameraReadout.setCheckable(True)
+        self.actionNormalOrientation = QAction(MainWindow)
+        self.actionNormalOrientation.setObjectName("actionNormalOrientation")
+        self.actionNormalOrientation.setCheckable(True)
+        self.actionTriangleEdges = QAction(MainWindow)
+        self.actionTriangleEdges.setObjectName("actionTriangleEdges")
+        self.actionTriangleEdges.setCheckable(True)
         self.actionRun = QAction(MainWindow)
         self.actionRun.setObjectName("actionRun")
         self.actionSphere = QAction(MainWindow)
@@ -639,6 +650,7 @@ class Ui_MainWindow(object):
         self.addElectrodeLayout.setObjectName("addElectrodeLayout")
         self.electrodeHint = QLabel(self.electrodePage)
         self.electrodeHint.setObjectName("electrodeHint")
+        self.electrodeHint.setWordWrap(True)
 
         self.addElectrodeLayout.addWidget(self.electrodeHint)
 
@@ -727,32 +739,97 @@ class Ui_MainWindow(object):
             0, QFormLayout.ItemRole.FieldRole, self.electrodePositionLayout
         )
 
+        self.electrodeShapeLabel = QLabel(self.electrodeEditor)
+        self.electrodeShapeLabel.setObjectName("electrodeShapeLabel")
+
+        self.electrodeEditorLayout.setWidget(
+            1, QFormLayout.ItemRole.LabelRole, self.electrodeShapeLabel
+        )
+
+        self.electrodeShapeLayout = QHBoxLayout()
+        self.electrodeShapeLayout.setObjectName("electrodeShapeLayout")
+        self.electrodeShape = QComboBox(self.electrodeEditor)
+        self.electrodeShape.setObjectName("electrodeShape")
+
+        self.electrodeShapeLayout.addWidget(self.electrodeShape)
+
+        self.designElectrodeShape = QPushButton(self.electrodeEditor)
+        self.designElectrodeShape.setObjectName("designElectrodeShape")
+
+        self.electrodeShapeLayout.addWidget(self.designElectrodeShape)
+
+        self.electrodeEditorLayout.setLayout(
+            1, QFormLayout.ItemRole.FieldRole, self.electrodeShapeLayout
+        )
+
         self.electrodeRadiusLabel = QLabel(self.electrodeEditor)
         self.electrodeRadiusLabel.setObjectName("electrodeRadiusLabel")
 
         self.electrodeEditorLayout.setWidget(
-            1, QFormLayout.ItemRole.LabelRole, self.electrodeRadiusLabel
+            2, QFormLayout.ItemRole.LabelRole, self.electrodeRadiusLabel
         )
 
         self.electrodeRadius = QDoubleSpinBox(self.electrodeEditor)
         self.electrodeRadius.setObjectName("electrodeRadius")
 
         self.electrodeEditorLayout.setWidget(
-            1, QFormLayout.ItemRole.FieldRole, self.electrodeRadius
+            2, QFormLayout.ItemRole.FieldRole, self.electrodeRadius
+        )
+
+        self.electrodeScaleXLabel = QLabel(self.electrodeEditor)
+        self.electrodeScaleXLabel.setObjectName("electrodeScaleXLabel")
+
+        self.electrodeEditorLayout.setWidget(
+            3, QFormLayout.ItemRole.LabelRole, self.electrodeScaleXLabel
+        )
+
+        self.electrodeScaleX = QDoubleSpinBox(self.electrodeEditor)
+        self.electrodeScaleX.setObjectName("electrodeScaleX")
+
+        self.electrodeEditorLayout.setWidget(
+            3, QFormLayout.ItemRole.FieldRole, self.electrodeScaleX
+        )
+
+        self.electrodeScaleYLabel = QLabel(self.electrodeEditor)
+        self.electrodeScaleYLabel.setObjectName("electrodeScaleYLabel")
+
+        self.electrodeEditorLayout.setWidget(
+            4, QFormLayout.ItemRole.LabelRole, self.electrodeScaleYLabel
+        )
+
+        self.electrodeScaleY = QDoubleSpinBox(self.electrodeEditor)
+        self.electrodeScaleY.setObjectName("electrodeScaleY")
+
+        self.electrodeEditorLayout.setWidget(
+            4, QFormLayout.ItemRole.FieldRole, self.electrodeScaleY
+        )
+
+        self.electrodeRotationLabel = QLabel(self.electrodeEditor)
+        self.electrodeRotationLabel.setObjectName("electrodeRotationLabel")
+
+        self.electrodeEditorLayout.setWidget(
+            5, QFormLayout.ItemRole.LabelRole, self.electrodeRotationLabel
+        )
+
+        self.electrodeRotation = QDoubleSpinBox(self.electrodeEditor)
+        self.electrodeRotation.setObjectName("electrodeRotation")
+
+        self.electrodeEditorLayout.setWidget(
+            5, QFormLayout.ItemRole.FieldRole, self.electrodeRotation
         )
 
         self.electrodeVoltageLabel = QLabel(self.electrodeEditor)
         self.electrodeVoltageLabel.setObjectName("electrodeVoltageLabel")
 
         self.electrodeEditorLayout.setWidget(
-            2, QFormLayout.ItemRole.LabelRole, self.electrodeVoltageLabel
+            6, QFormLayout.ItemRole.LabelRole, self.electrodeVoltageLabel
         )
 
         self.electrodeVoltage = QDoubleSpinBox(self.electrodeEditor)
         self.electrodeVoltage.setObjectName("electrodeVoltage")
 
         self.electrodeEditorLayout.setWidget(
-            2, QFormLayout.ItemRole.FieldRole, self.electrodeVoltage
+            6, QFormLayout.ItemRole.FieldRole, self.electrodeVoltage
         )
 
         self.electrodePageLayout.addWidget(self.electrodeEditor)
@@ -1268,10 +1345,11 @@ class Ui_MainWindow(object):
             1, QFormLayout.ItemRole.LabelRole, self.resultTissueLabel
         )
 
-        self.resultTissue = QComboBox(self.showGroup)
-        self.resultTissue.setObjectName("resultTissue")
+        self.resultTissues = QListWidget(self.showGroup)
+        self.resultTissues.setObjectName("resultTissues")
+        self.resultTissues.setMaximumSize(QSize(16777215, 140))
 
-        self.showLayout.setWidget(1, QFormLayout.ItemRole.FieldRole, self.resultTissue)
+        self.showLayout.setWidget(1, QFormLayout.ItemRole.FieldRole, self.resultTissues)
 
         self.resultColormapLabel = QLabel(self.showGroup)
         self.resultColormapLabel.setObjectName("resultColormapLabel")
@@ -1309,11 +1387,11 @@ class Ui_MainWindow(object):
 
         self.rangeLowPercentile = QDoubleSpinBox(self.showGroup)
         self.rangeLowPercentile.setObjectName("rangeLowPercentile")
-        self.rangeLowPercentile.setMinimum(0.0)
-        self.rangeLowPercentile.setDecimals(1)
-        self.rangeLowPercentile.setMaximum(100.0)
-        self.rangeLowPercentile.setValue(0.5)
         self.rangeLowPercentile.setEnabled(False)
+        self.rangeLowPercentile.setMinimum(0.000000000000000)
+        self.rangeLowPercentile.setDecimals(1)
+        self.rangeLowPercentile.setMaximum(100.000000000000000)
+        self.rangeLowPercentile.setValue(0.500000000000000)
 
         self.resultRangeLayout.addWidget(self.rangeLowPercentile)
 
@@ -1324,11 +1402,11 @@ class Ui_MainWindow(object):
 
         self.rangeHighPercentile = QDoubleSpinBox(self.showGroup)
         self.rangeHighPercentile.setObjectName("rangeHighPercentile")
-        self.rangeHighPercentile.setMinimum(0.0)
-        self.rangeHighPercentile.setDecimals(1)
-        self.rangeHighPercentile.setMaximum(100.0)
-        self.rangeHighPercentile.setValue(99.5)
         self.rangeHighPercentile.setEnabled(False)
+        self.rangeHighPercentile.setMinimum(0.000000000000000)
+        self.rangeHighPercentile.setDecimals(1)
+        self.rangeHighPercentile.setMaximum(100.000000000000000)
+        self.rangeHighPercentile.setValue(99.500000000000000)
 
         self.resultRangeLayout.addWidget(self.rangeHighPercentile)
 
@@ -1666,6 +1744,11 @@ class Ui_MainWindow(object):
         self.menuView.addAction(self.actionViewRight)
         self.menuView.addSeparator()
         self.menuView.addAction(self.actionResetView)
+        self.menuView.addAction(self.actionSetCameraView)
+        self.menuView.addAction(self.actionShowCameraReadout)
+        self.menuView.addSeparator()
+        self.menuView.addAction(self.actionNormalOrientation)
+        self.menuView.addAction(self.actionTriangleEdges)
         self.menuRun.addAction(self.actionRun)
         self.menuRun.addSeparator()
         self.menuRun.addAction(self.actionSphere)
@@ -1809,7 +1892,9 @@ class Ui_MainWindow(object):
             QCoreApplication.translate("MainWindow", "Ctrl+,", None)
         )
         # endif // QT_CONFIG(shortcut)
-        self.actionViewTop.setText(QCoreApplication.translate("MainWindow", "Top", None))
+        self.actionViewTop.setText(
+            QCoreApplication.translate("MainWindow", "Top", None)
+        )
         self.actionViewTop.setIconText(
             QCoreApplication.translate("MainWindow", "Top", None)
         )
@@ -1849,6 +1934,36 @@ class Ui_MainWindow(object):
         self.actionResetView.setIconText(
             QCoreApplication.translate("MainWindow", "Reset", None)
         )
+        self.actionSetCameraView.setText(
+            QCoreApplication.translate("MainWindow", "Set camera view...", None)
+        )
+        self.actionShowCameraReadout.setText(
+            QCoreApplication.translate("MainWindow", "Show camera values", None)
+        )
+        self.actionNormalOrientation.setText(
+            QCoreApplication.translate("MainWindow", "Show normal orientation", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.actionNormalOrientation.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Color faces by the sign of their normal dotted with the radial direction from the origin. Orange is outward; pink is inward.",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.actionTriangleEdges.setText(
+            QCoreApplication.translate("MainWindow", "Show triangle edges", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.actionTriangleEdges.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Overlay triangle edges on the tissue surfaces in the 3D view.",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
         self.actionRun.setText(
             QCoreApplication.translate("MainWindow", "Run &solver", None)
         )
@@ -2144,7 +2259,9 @@ class Ui_MainWindow(object):
         # endif // QT_CONFIG(tooltip)
         self.electrodeHint.setText(
             QCoreApplication.translate(
-                "MainWindow", "Electrodes are held at a fixed voltage", None
+                "MainWindow",
+                "Click Add electrode, then click the surface to place it",
+                None,
             )
         )
         self.addElectrodeButton.setText(
@@ -2162,8 +2279,30 @@ class Ui_MainWindow(object):
         self.electrodePositionLabel.setText(
             QCoreApplication.translate("MainWindow", "Position (mm)", None)
         )
+        self.electrodeShapeLabel.setText(
+            QCoreApplication.translate("MainWindow", "Footprint", None)
+        )
+        self.designElectrodeShape.setText(
+            QCoreApplication.translate("MainWindow", "Design...", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.designElectrodeShape.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Create or edit a reusable custom polygon footprint", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
         self.electrodeRadiusLabel.setText(
             QCoreApplication.translate("MainWindow", "Radius (mm)", None)
+        )
+        self.electrodeScaleXLabel.setText(
+            QCoreApplication.translate("MainWindow", "Scale X (%)", None)
+        )
+        self.electrodeScaleYLabel.setText(
+            QCoreApplication.translate("MainWindow", "Scale Y (%)", None)
+        )
+        self.electrodeRotationLabel.setText(
+            QCoreApplication.translate("MainWindow", "Rotation (deg)", None)
         )
         self.electrodeVoltageLabel.setText(
             QCoreApplication.translate("MainWindow", "Voltage (V)", None)
@@ -2488,7 +2627,7 @@ class Ui_MainWindow(object):
             QCoreApplication.translate("MainWindow", "Quantity", None)
         )
         self.resultTissueLabel.setText(
-            QCoreApplication.translate("MainWindow", "Tissue", None)
+            QCoreApplication.translate("MainWindow", "Tissues", None)
         )
         self.resultColormapLabel.setText(
             QCoreApplication.translate("MainWindow", "Colormap", None)
@@ -2512,7 +2651,6 @@ class Ui_MainWindow(object):
         self.resultRangeLabel.setText(
             QCoreApplication.translate("MainWindow", "Range", None)
         )
-        self.autoRange.setText(QCoreApplication.translate("MainWindow", "Auto", None))
         # if QT_CONFIG(tooltip)
         self.autoRange.setToolTip(
             QCoreApplication.translate(
@@ -2520,18 +2658,23 @@ class Ui_MainWindow(object):
             )
         )
         # endif // QT_CONFIG(tooltip)
+        self.autoRange.setText(QCoreApplication.translate("MainWindow", "Auto", None))
         # if QT_CONFIG(tooltip)
         self.rangeLowPercentile.setToolTip(
             QCoreApplication.translate(
-                "MainWindow", "Lower color limit percentile (0–100)", None
-            )
-        )
-        self.rangeHighPercentile.setToolTip(
-            QCoreApplication.translate(
-                "MainWindow", "Upper color limit percentile (0–100)", None
+                "MainWindow", "Lower color limit percentile (0\u2013100)", None
             )
         )
         # endif // QT_CONFIG(tooltip)
+        self.rangeLowValue.setText("")
+        # if QT_CONFIG(tooltip)
+        self.rangeHighPercentile.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Upper color limit percentile (0\u2013100)", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.rangeHighValue.setText("")
         self.showResultButton.setText(
             QCoreApplication.translate("MainWindow", "Show in 3D view", None)
         )

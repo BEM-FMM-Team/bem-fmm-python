@@ -110,10 +110,11 @@ The normal field just inside follows from the boundary condition
 TES
 ----
 
-Each electrode is a disk on the skin. Before solving, the skin mesh is cut
-along the edge of every disk (imprinted) so that each electrode is an exact set
-of facets. On the electrode facets the charge equation is replaced by a
-condition on the potential,
+Each electrode is a simple polygonal footprint on the skin. Before solving,
+the skin mesh is cut along each footprint edge (imprinted) so that each
+electrode is an exact set of facets. Concave outlines are supported; intersecting
+electrode footprints are rejected. On the electrode facets the charge equation
+is replaced by a condition on the potential,
 
 .. math::
 
@@ -147,7 +148,7 @@ electrode currents is a quick check of a solve.
 The uniform field check
 -----------------------
 
-``bemfmm sphere`` puts the three layer sphere in a uniform 1 V/m field. The
+``bemfmm sphere`` puts the four-layer sphere in a uniform 1 V/m field. The
 outermost layer faces air (:math:`\sigma_{out} = 0`), so the charges must cancel
 the applied field everywhere inside. The field left inside is a measure of the
 discretization error. The tests check it on random points.

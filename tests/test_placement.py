@@ -1,5 +1,5 @@
 """
-Coil placement used by the gui, on the three layer sphere
+Coil placement used by the gui, on the four-layer sphere
 """
 
 import numpy as np
@@ -50,7 +50,7 @@ def test_aim_follows_the_skin_normal(sphere):
 
 def test_aim_follows_the_align_tissue(sphere):
     stim, id, coil = placed_coil(sphere)
-    stim.set_align(*sphere.surface("gm"))
+    stim.set_align(*sphere.surface("brain"))
     target = np.array([0.010, 0.005, 0.020])
     stim.aim_coil(id, target, 0.010)
 
@@ -121,7 +121,7 @@ def test_electrode_shows_the_imprint(sphere):
     stim = Stimulation(view)
     stim.set_surface(*sphere.surface("skin"))
 
-    placed = [([0, 0, 0.042], 0.008, 240), ([0.042, 0, 0], 0.006, 18)]
+    placed = [([0, 0, 0.042], 0.008, 807), ([0.042, 0, 0], 0.006, 465)]
     for center, radius, facets in placed:
         id = stim.add_electrode(radius)
         stim.move_electrode(id, np.array(center))
@@ -132,6 +132,17 @@ def test_electrode_shows_the_imprint(sphere):
         center = stim.electrodes[id].center
         np.testing.assert_allclose(np.linalg.norm(P, axis=1), 0.042, rtol=5e-3)
         assert np.linalg.norm(P - center, axis=1).max() < radius + 2e-4
+
+
+def test_add_electrode_snaps_to_requested_position(sphere):
+    view = Recorder()
+    stim = Stimulation(view)
+    stim.set_surface(*sphere.surface("skin"))
+    position = np.array([0.0, 0.0, 0.042])
+
+    id = stim.add_electrode(xyz=position)
+
+    np.testing.assert_allclose(stim.electrodes[id].center, stim.nearest(position)[1])
 
 
 @pytest.mark.parametrize("radius", [1e-4, 0.002, 0.008, 0.015])
@@ -157,3 +168,34 @@ def test_electrode_imprint_matches_solver(sphere, radius):
     )
     _, t = view.meshes[f"electrode:{id}"]
     assert len(t) == np.sum(indicator == 1)
+
+
+def test_rotated_scaled_polygon_preview_matches_solver(sphere):
+    from bemfmm.electrode_shapes import make_regular_polygon_shape
+    from bemfmm.solvers.tdcs import imprint_electrodes
+
+    view = Recorder()
+    stim = Stimulation(view)
+    stim.set_surface(*sphere.surface("skin"))
+    id = stim.add_electrode(xyz=np.array([0, 0, 0.042]))
+    shape = make_regular_polygon_shape("Rounded pentagon", 5, True, 1, 24, 18)
+    stim.set_shape(id, shape)
+    stim.set_electrode_transform(id, scale_x=1.2, scale_y=0.8, rotation_deg=31)
+    electrode = stim.electrodes[id]
+
+    *_, indicator = imprint_electrodes(
+        sphere.P,
+        sphere.t,
+        sphere.normals,
+        sphere.condin,
+        sphere.condout,
+        sphere.interface,
+        sphere.tissue_id("skin"),
+        electrode.center[None, :],
+        np.array([electrode.effective_radius]),
+        [electrode.outline],
+        [False],
+    )
+    _, preview_triangles = view.meshes[f"electrode:{id}"]
+
+    assert len(preview_triangles) == np.sum(indicator == 1)

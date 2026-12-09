@@ -1,5 +1,5 @@
 """
-Regression tests on the three layer sphere. The TMS reference numbers are of
+Regression tests on the four-layer sphere. The TMS reference numbers are of
 the charge after the low-pass filter. The tDCS ones come from the snap to the
 lowest facet index among ties, E0 and E1 sit on the poles where 8 skin facets
 are equally close. The solvers run without the cache
@@ -26,25 +26,28 @@ from bemfmm.solvers.common import check_solution, nearest_neighbors
 
 RTOL = 1e-6
 
-# the references were made with 4 neighbor and 32 potential integrals, the
-# defaults are higher
-TDCS_OPTIONS = tdcs.TDCSOptions(num_neighbors=4, num_neighbors_p=32)
-TDCS_FACETS = [240, 240, 18]
-TDCS_CURRENTS = [5.835232033540465e-3, -8.143583089190842e-3, 2.315855148958199e-3]
-UNIFORM_NORM_C = 82.7741895073473
+# the references were made with 32 potential integrals, the default is higher
+TDCS_OPTIONS = tdcs.TDCSOptions(num_neighbors_p=32)
+TDCS_FACETS = [807, 807, 465]
+TDCS_CURRENTS = [
+    5.784083124298517e-3,
+    -8.047406561095137e-3,
+    2.263741585712997e-3,
+]
+UNIFORM_NORM_C = 493.7848575424039
 
 
 def test_tms_default_coil(sphere, tmp_path):
     result = tms.solve(sphere, [default_coil()])
     c, Emag, En = result.fields["c"], result.fields["Emag"], result.fields["En"]
 
-    np.testing.assert_allclose(np.linalg.norm(c), 1542.9409781775328, rtol=RTOL)
-    np.testing.assert_allclose(Emag.max(), 25.703409366829035, rtol=RTOL)
+    np.testing.assert_allclose(np.linalg.norm(c), 8597.781903372437, rtol=RTOL)
+    np.testing.assert_allclose(Emag.max(), 24.403629649357367, rtol=RTOL)
     np.testing.assert_allclose(
-        Emag[sphere.facets("gm")].max(), 11.29558799625568, rtol=RTOL
+        Emag[sphere.facets("brain")].max(), 9.081840359815644, rtol=RTOL
     )
     np.testing.assert_allclose(
-        En[sphere.facets("gm")].sum(), 59.498905148077256, rtol=RTOL
+        En[sphere.facets("brain")].sum(), -103.82001594835106, rtol=RTOL
     )
     # nothing flows into the air
     assert np.all(result.fields["Jn"][sphere.facets("skin")] == 0)
@@ -92,7 +95,7 @@ def test_tdcs_gauss(sphere):
         Electrode("E1", [0, 0, -0.042], 0.008, -1.0),
         Electrode("E2", [0.042, 0, 0], 0.006, 0.5),
     ]
-    options = tdcs.TDCSOptions(num_neighbors=4, num_neighbors_p=32, gauss=7)
+    options = tdcs.TDCSOptions(num_neighbors_p=32, gauss=7)
     result = tdcs.solve(sphere, electrodes, options)
     currents = np.array([e["current"] for e in result.info["electrodes"]])
 

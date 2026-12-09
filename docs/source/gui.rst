@@ -17,7 +17,7 @@ Projects
 
 The program works in a project: a folder with a head model, its setups and its
 runs (see :doc:`files`). At start it asks which one to open: the bundled
-default head and three layer sphere, the recent projects (the last one
+default head and four-layer sphere, the recent projects (the last one
 selected), **Open folder...** for any other and **New from surfaces...** to
 make one. Untick **Ask at startup** to open the last project directly, File >
 Open project brings the dialog back. ``--project``, ``--tissue-index`` and
@@ -67,20 +67,35 @@ Opens a tissue index and shows it as a table:
 **Add** reads more surfaces, named after their files and with the default
 conductivity when the name is in the list (see :doc:`files`, ``scalp.stl``
 gets 0.465 S/m), else 0.3 S/m. **Remove** deletes the selected row (whatever
-was inside it moves to its outside). **Defaults** sets every tissue in the list
-to its default conductivity, the status bar names the ones not in it. **Apply** checks the table and reloads the
-model with it, **Save as** writes it to a new tissue index. A run with applied
-but unsaved edits writes the edited index into the run folder, so the run can
-always be repeated.
+was inside it moves to its outside). **Defaults** sets every tissue to its
+project-specific value for shared-interface models, or the global default
+conductivity otherwise; the status bar names unknown tissues. **Apply** checks
+the table and reloads the model with it, **Save as** writes it to a new tissue
+index. A run with applied but unsaved edits writes the edited index into the
+run folder, so the run can always be repeated.
 
 While the Model tab is open, Undo and Redo step through the table edits. Undoing
 back to the loaded model clears the edited state, so Apply is not needed.
+Project mesh processing options are stored in ``project.yaml``. For example,
+``smooth_nonmanifold: true`` enables the prototype-style Taubin smoothing
+reported in the Model tab; it is off by default.
 
 When another model is loaded, electrodes are moved onto its surface (one undo
 step). Coils keep their pose, and a message lists every coil whose height above
 its surface changed by more than 5 mm.
 
 **Display** turns tissues on and off in the 3D view and sets their opacity.
+For models with shared interfaces, the outside value is used only when a facet
+has no matching neighboring tissue surface; shared-face conductivities come
+from the two tissue entries.
+
+Choose **View > Show normal orientation** to color faces by the sign of their
+normal dotted with the radial direction from the origin. Outward faces are
+light orange and inward faces are pink. Use **Display** to show one shell at a
+time when inspecting nested models.
+
+Choose **View > Show triangle edges** to overlay each visible surface's
+triangle edges. It can be combined with the normal-orientation colors.
 
 Coils tab (TMS)
 ---------------
@@ -138,11 +153,29 @@ Electrodes tab (TES)
   enters and leaves the head. It assumes the skin tissue (``skin``, or the name
   set in Settings) and can be changed to any tissue. Changing it moves the
   existing electrodes onto the new surface.
-- **Add electrode** adds a disk electrode. New ones alternate between +1 V
-  and -1 V. The 3D view draws the skin facets the solver will imprint for it,
+- **Add electrode** waits for a click on the placement surface, then adds a
+  circle electrode there; press **Esc** to cancel. New ones alternate between
+  +1 V and -1 V. Select an electrode's **Footprint** from the built-in shapes
+  (including heart and star) or saved custom polygons. **Design...** opens a
+  separate polygon editor; custom shapes are saved to the user's personal
+  library and are available in later setups. Self-intersecting outlines are
+  rejected. The 3D view draws the skin facets the solver will imprint for it,
   so on curved or folded skin it shows the exact patch that carries current.
-- **Selected electrode**: position (snapped to the surface), radius in mm and
-  voltage. Drag it in the 3D view like a coil.
+- **Selected electrode**: position (snapped to the surface), footprint scale
+  radius in mm, independent **Scale X (%)** and **Scale Y (%)**, in-plane
+  **Rotation (deg)** and voltage.
+  The radius control applies to built-in presets; custom polygon dimensions
+  come from the designer. Scale and rotation are always available outside the
+  designer. Drag the electrode in the 3D view like a coil.
+
+The separate polygon designer creates regular polygons with 3-64 sides. Set
+width and height in millimetres, and optionally round the corners with a
+specified radius. The custom shape's dimensions are scaled and rotated by the
+selected-electrode controls in the main window, where different X and Y scales
+can also turn a circle into an ellipse. New shapes default to a
+width and height equal to 10% of the smallest active-surface span, clamped to
+5-10 mm. Designer dimensions in millimetres are converted to the model's
+metre-based coordinates for preview and solving.
 
 A run needs at least two electrodes at different voltages, the current enters
 through some and leaves through the others. The Solve tab says what is missing
@@ -302,6 +335,14 @@ screen. Closing that window, or pressing **Dock**, puts it back.
 The Top, Bottom, Front, Back, Left, Right and Reset buttons in the toolbar set
 the camera. Top/Bottom look from +Z/-Z, Front/Back from +Y/-Y, and Right/Left
 from +X/-X.
+
+In **View > Set camera view...**, enter azimuth and altitude in degrees and
+zoom relative to the most recent Reset view (1x). Azimuth runs from +X toward
++Y; altitude is measured above the XY plane. **View > Show camera values**
+displays the current values in the 3D view as the camera moves. Applying values
+keeps the current pan but resets camera roll; restore the same pan separately
+when reproducing a view. Resetting the view or loading a different model
+establishes a new zoom reference.
 
 Setups
 ------

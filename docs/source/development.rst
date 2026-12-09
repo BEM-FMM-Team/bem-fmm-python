@@ -8,7 +8,7 @@ Setup
 
     nix develop                              or, without nix:
     python -m uv pip install -e ".[dev]"
-    pytest                                   about 40 s, sphere model only
+    pytest                                   sphere model, not the full head
     python scripts/benchmark.py              timings and reference numbers
     python scripts/benchmark.py --head       adds the full head model
 
@@ -46,9 +46,19 @@ Layout
       gui/            the graphical interface
       cli.py          the bemfmm command
       export.py       CombinedMesh.mat for MATLAB
-      assets/         default head model and the three layer sphere
-    scripts/          sphere model generator, benchmark
+      assets/         default head model and the four-layer sphere
+    scripts/          sphere model generator, normal visualizer, benchmark
     tests/
+
+Run ``python scripts/visualize_sphere_normals.py`` to inspect the sphere
+shells one at a time. Green faces point outward from the sphere center; red
+faces point inward.
+
+The bundled sphere starts from normalized icosahedral subdivision, relaxes
+vertices toward spherical Voronoi centroids for 20 iterations, then uses a
+convex-hull spherical Delaunay triangulation. Delaunay supplies the
+connectivity; the relaxation improves the point spacing. Regenerate the four
+shells with ``python scripts/make_sphere_model.py``.
 
 The layers only depend downwards: ``gui`` and ``cli`` use ``solvers``,
 ``results`` and ``plot``, the solvers use ``model``, ``charge`` and ``mesh``.

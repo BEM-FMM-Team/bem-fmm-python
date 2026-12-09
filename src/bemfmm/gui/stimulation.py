@@ -9,7 +9,7 @@ from bemfmm.coils.rotation import (
     twisted,
     xyz_to_quat,
 )
-from bemfmm.electrode import Electrode, imprint_patch
+from bemfmm.electrode import Electrode, electrode_outline_mesh, imprint_patch
 from bemfmm.mesh import mesh_normals, mesh_ray, mesh_tricenter
 from bemfmm.planes import default_planes
 
@@ -44,9 +44,17 @@ class Surface:
     def first_hit(self, origin, direction):
         return mesh_ray(self.P, self.t, origin, direction)
 
-    def imprint(self, center, radius):
+    def imprint(self, center, radius, outline, normal, circular):
         return imprint_patch(
-            self.P, self.t, self.normals, center, radius, self.longest_edge
+            self.P,
+            self.t,
+            self.normals,
+            center,
+            radius,
+            self.longest_edge,
+            outline=outline,
+            normal=normal,
+            circular=circular,
         )
 
 
@@ -163,8 +171,25 @@ class Stimulation:
     def draw_electrode(self, electrode, new=False):
         # the skin the solver will imprint, the disk if no facet is inside
         key = f"electrode:{electrode.id}"
-        patch = self.surface.imprint(electrode.center, electrode.radius)
-        P, t = patch if patch is not None else electrode.disk()
+        circular = all(
+            item.shape["name"].casefold() == "circle"
+            and np.isclose(item.scale_x, item.scale_y)
+            for item in self.electrodes.values()
+        )
+        patch = self.surface.imprint(
+            electrode.center,
+            electrode.effective_radius,
+            electrode.outline,
+            electrode.normal,
+            circular,
+        )
+        P, t = (
+            patch
+            if patch is not None
+            else electrode_outline_mesh(
+                electrode.center, electrode.normal, electrode.outline
+            )
+        )
         if new:
             color = electrode_color(electrode.voltage)
             if key == self.selected:
@@ -292,7 +317,7 @@ class Stimulation:
             self.selected = None
 
     # electrodes
-    def add_electrode(self, radius=0.005, voltage=None):
+    def add_electrode(self, radius=0.005, voltage=None, xyz=None):
         self.snapshot()
         if voltage is None:
             # alternate anode and cathode
@@ -303,7 +328,7 @@ class Stimulation:
         electrode = Electrode(radius=radius, voltage=voltage)
         electrode.id = self.new_id()
         electrode.name = f"E{electrode.id}"
-        self.snap_electrode(electrode, START_POINT)
+        self.snap_electrode(electrode, START_POINT if xyz is None else xyz)
         self.electrodes[electrode.id] = electrode
         self.draw_electrode(electrode, new=True)
         return electrode.id
@@ -312,7 +337,8 @@ class Stimulation:
         electrode.id = self.new_id()
         self.snap_electrode(electrode, electrode.center)
         self.electrodes[electrode.id] = electrode
-        self.draw_electrode(electrode, new=True)
+        for item in self.electrodes.values():
+            self.draw_electrode(item, new=item.id == electrode.id)
         return electrode.id
 
     def snap_electrode(self, electrode, xyz):
@@ -328,6 +354,24 @@ class Stimulation:
         electrode.radius = radius
         self.draw_electrode(electrode)
 
+    def set_shape(self, id, shape):
+        electrode = self.electrodes[id]
+        electrode.set_shape(shape)
+        for item in self.electrodes.values():
+            self.draw_electrode(item)
+
+    def set_electrode_transform(
+        self, id, scale=None, rotation_deg=None, scale_x=None, scale_y=None
+    ):
+        electrode = self.electrodes[id]
+        electrode.set_transform(
+            scale=scale,
+            rotation_deg=rotation_deg,
+            scale_x=scale_x,
+            scale_y=scale_y,
+        )
+        self.draw_electrode(electrode)
+
     def set_voltage(self, id, voltage):
         electrode = self.electrodes[id]
         electrode.voltage = voltage
@@ -338,5 +382,7 @@ class Stimulation:
         self.snapshot()
         del self.electrodes[id]
         self.viewport.remove_mesh(f"electrode:{id}")
+        for electrode in self.electrodes.values():
+            self.draw_electrode(electrode)
         if self.selected == f"electrode:{id}":
             self.selected = None

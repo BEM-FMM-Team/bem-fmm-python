@@ -1,10 +1,35 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import numpy as np
 import pytest
 from PySide6.QtCore import QEvent, QPoint
+from vtkmodules.vtkRenderingCore import vtkCamera, vtkRenderer, vtkTextActor
 
+from bemfmm.gui import viewport as viewport_module
 from bemfmm.gui.viewport import VIEW_PRESETS, Viewport
+
+
+def test_viewport_registers_camera_readout_without_legacy_renderer_api(monkeypatch):
+    import vedo
+    import vtkmodules.qt.QVTKRenderWindowInteractor as qt_vtk
+
+    renderer = vtkRenderer()
+    renderer_api = SimpleNamespace(AddViewProp=renderer.AddViewProp)
+    camera = vtkCamera()
+    plotter = Mock()
+    plotter.camera = camera
+    plotter.renderer = renderer_api
+    monkeypatch.setattr(vedo, "Plotter", lambda **kwargs: plotter)
+    monkeypatch.setattr(vedo, "settings", SimpleNamespace())
+    monkeypatch.setattr(qt_vtk, "QVTKRenderWindowInteractor", lambda parent: Mock())
+    monkeypatch.setattr(viewport_module, "QVBoxLayout", lambda parent: Mock())
+    monkeypatch.setattr(viewport_module, "MouseFilter", lambda viewport: Mock())
+
+    viewport = Viewport(Mock())
+
+    assert renderer.HasViewProp(viewport.camera_readout)
+    assert not viewport.camera_readout.GetVisibility()
 
 
 @pytest.mark.parametrize(
@@ -48,3 +73,110 @@ def test_view_preset_sets_camera_orientation(name, position, up):
     camera.SetViewUp.assert_called_once_with(*up)
     renderer.ResetCamera.assert_called_once_with()
     viewport.render.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    ("actor_name", "should_pick"),
+    [("tissue:skin", True), ("tissue:brain", False), ("field:Emag", False)],
+)
+def test_point_pick_can_be_limited_to_a_surface(actor_name, should_pick):
+    viewport = Viewport.__new__(Viewport)
+    viewport.press2d = (10, 20)
+    viewport.target_surface = None
+    viewport.point_pick = True
+    viewport.point_pick_surface = "skin"
+    viewport.on_point = Mock()
+    viewport.on_select = Mock()
+    event = SimpleNamespace(
+        picked2d=(10, 20),
+        picked3d=(1.0, 2.0, 3.0),
+        actor=SimpleNamespace(name=actor_name),
+    )
+    viewport.plt = SimpleNamespace(
+        interactor=SimpleNamespace(GetEventPosition=lambda: (10, 20)),
+        fill_event=Mock(return_value=event),
+    )
+
+    viewport._on_release()
+
+    if should_pick:
+        viewport.on_point.assert_called_once()
+    else:
+        viewport.on_point.assert_not_called()
+    viewport.on_select.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("azimuth", "altitude", "zoom", "parallel"),
+    [
+        (35, 40, 2.5, False),
+        (-120, -30, 0.4, False),
+        (55, 90, 1.2, False),
+        (-70, -90, 3, False),
+        (10, 25, 2, True),
+    ],
+)
+def test_camera_settings_round_trip(azimuth, altitude, zoom, parallel):
+    camera = vtkCamera()
+    camera.SetFocalPoint(1, 2, 3)
+    camera.SetPosition(1, 2, 7)
+    camera.SetParallelProjection(parallel)
+    viewport = Viewport.__new__(Viewport)
+    viewport.plt = SimpleNamespace(camera=camera, renderer=Mock())
+    viewport.reference_distance = 4
+    viewport.reference_parallel_scale = 3
+    viewport.camera_readout = vtkTextActor()
+    viewport.render = Mock()
+    camera.AddObserver("ModifiedEvent", viewport._update_camera_readout)
+
+    viewport.set_camera_settings(azimuth, altitude, zoom)
+
+    np.testing.assert_allclose(viewport.camera_settings(), [azimuth, altitude, zoom])
+    np.testing.assert_allclose(camera.GetFocalPoint(), [1, 2, 3])
+    assert f"Zoom: {zoom:.5f}x" in viewport.camera_readout.GetInput()
+    viewport.plt.renderer.ResetCameraClippingRange.assert_called_once()
+
+
+def test_camera_readout_tracks_camera_changes_and_visibility():
+    camera = vtkCamera()
+    camera.SetPosition(2, 0, 0)
+    viewport = Viewport.__new__(Viewport)
+    viewport.plt = SimpleNamespace(camera=camera)
+    viewport.reference_distance = 2
+    viewport.reference_parallel_scale = 1
+    viewport.camera_readout = vtkTextActor()
+    viewport.render = Mock()
+    camera.AddObserver("ModifiedEvent", viewport._update_camera_readout)
+
+    viewport.show_camera_readout(True)
+    camera.SetPosition(0, 1, 0)
+
+    assert viewport.camera_readout.GetVisibility()
+    assert "Azimuth: 90.00 deg" in viewport.camera_readout.GetInput()
+    assert "Zoom: 2.00000x" in viewport.camera_readout.GetInput()
+    viewport.show_camera_readout(False)
+    assert not viewport.camera_readout.GetVisibility()
+
+
+def test_reset_sets_zoom_reference_without_changing_preset_behavior():
+    renderer = vtkRenderer()
+    camera = renderer.GetActiveCamera()
+    viewport = Viewport.__new__(Viewport)
+    viewport.plt = SimpleNamespace(camera=camera, renderer=renderer)
+    viewport.reference_distance = camera.GetDistance()
+    viewport.reference_parallel_scale = camera.GetParallelScale()
+    viewport.camera_readout = vtkTextActor()
+    viewport.render = Mock()
+    camera.AddObserver("ModifiedEvent", viewport._update_camera_readout)
+
+    viewport.reset_view()
+    np.testing.assert_allclose(camera.GetFocalPoint(), [0, 0, 0])
+    assert viewport.camera_settings()[2] == pytest.approx(1)
+    assert "Zoom: 1.00000x" in viewport.camera_readout.GetInput()
+
+    reference = viewport.reference_distance
+    viewport.view("front")
+    assert viewport.reference_distance == reference
+    viewport.set_camera_settings(45, 30, 2)
+    np.testing.assert_allclose(viewport.camera_settings(), [45, 30, 2])
+    np.testing.assert_allclose(camera.GetFocalPoint(), [0, 0, 0])
