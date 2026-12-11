@@ -45,3 +45,7 @@ result/
 
 # a gui setup saved with no project open lands in the folder it runs from
 /setup.json
+
+# runs of scripts/paper_benchmark.py
+benchmark-*.jsonl
+benchmark-*.out

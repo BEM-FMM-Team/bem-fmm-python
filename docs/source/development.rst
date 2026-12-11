@@ -25,6 +25,20 @@ run, so its output can be kept as it is for a timing table::
 
     BEMFMM_NO_CACHE=1 python scripts/benchmark.py --head > timings.txt
 
+The paper benchmark times the Fast, Default and Accurate presets for TMS and
+TES on the head as it is, with each facet split in 4 and split in 16. Every
+run is its own process, so its peak memory is its own, and the runs are kept
+in ``benchmark-NAME.jsonl``. A stopped benchmark carries on where it was when
+started again, and it ends with a table of median step times, iterations and
+peak memory. On a machine with 64 GB or less, a case whose predicted peak
+memory is more than the RAM is skipped instead of run. ``scripts/benchmark.command`` (macOS, Linux) and
+``scripts/benchmark.bat`` (Windows) start it with the ``.venv`` of the run
+scripts, ``scripts/turing-benchmark.sbatch`` runs it on a whole Turing node,
+and ``table`` puts the files of every machine in one table and csv::
+
+    scripts/benchmark.command ECE-93 --refine 0 --refine 1
+    python scripts/paper_benchmark.py table benchmark-*.jsonl --csv results.csv
+
 Layout
 ------
 

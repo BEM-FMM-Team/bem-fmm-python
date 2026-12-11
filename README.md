@@ -169,6 +169,8 @@ works with every command, for example `bemfmm tes --project src/bemfmm/assets/sp
 pip install -e ".[dev]"
 pytest                               # regression tests on the sphere model
 python scripts/benchmark.py --head   # timings and reference numbers
+scripts/benchmark.command NAME       # every preset at 3 mesh sizes, scripts\benchmark.bat on windows
+python scripts/paper_benchmark.py table benchmark-*.jsonl --csv results.csv
 ```
 
 ## Layout
