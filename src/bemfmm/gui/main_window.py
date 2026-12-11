@@ -53,8 +53,7 @@ from bemfmm.plot.slice import LOG_FACTOR, load_slices
 from bemfmm.project import Project, copy_project
 from bemfmm.results import FIELD_LABELS, Result, package_version
 from bemfmm.scene import Scene
-from bemfmm.solvers.tdcs import TDCSOptions
-from bemfmm.solvers.tms import TMSOptions
+from bemfmm.solvers.presets import SOLVER_PRESETS
 
 from . import plots, theme
 from .dialogs import (
@@ -97,25 +96,6 @@ MODE_NAMES = {"tms": "TMS", "tdcs": "TES"}
 # model is loaded is reported
 COIL_MOVED = 5e-3  # m
 
-# solver presets per mode: neighbor integrals, potential integrals (TES
-# only), max iterations and tolerance. Default is the command line default
-SOLVER_PRESETS = {
-    "tms": {
-        "Default": (TMSOptions.num_neighbors, None, TMSOptions.iter, TMSOptions.relres),
-        "Accurate": (64, None, 50, 1e-6),
-        "Fast": (4, None, 20, 1e-3),
-    },
-    "tdcs": {
-        "Default": (
-            TDCSOptions.num_neighbors,
-            TDCSOptions.num_neighbors_p,
-            TDCSOptions.iter,
-            TDCSOptions.relres,
-        ),
-        "Accurate": (64, 512, 50, 1e-6),
-        "Fast": (4, 32, 20, 1e-3),
-    },
-}
 CUSTOM_PRESET = "Custom"
 
 OTHER_TEMPLATE = "Template file..."
