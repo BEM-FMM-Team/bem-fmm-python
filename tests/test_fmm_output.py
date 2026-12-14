@@ -4,14 +4,15 @@ import pytest
 
 import bemfmm.charge.fmm3d as fmm3d
 
-_printf = fmm3d._native_c_runtime().printf
-_printf.argtypes = [ctypes.c_char_p]
-_printf.restype = ctypes.c_int
+# ucrtbase on windows has no printf export, it is inline in the headers
+_puts = fmm3d._native_c_runtime().puts
+_puts.argtypes = [ctypes.c_char_p]
+_puts.restype = ctypes.c_int
 
 
 def test_native_fmm_output_filters_only_reallocation(monkeypatch, capfd):
     def fake_lfmm3d(*args, **kwargs):
-        _printf(b" Reallocating\nFMM warning\n")
+        _puts(b" Reallocating\nFMM warning")
         return "result"
 
     monkeypatch.setattr(fmm3d, "_lfmm3d", fake_lfmm3d)
@@ -22,7 +23,7 @@ def test_native_fmm_output_filters_only_reallocation(monkeypatch, capfd):
 
 def test_native_fmm_output_is_forwarded_if_fmm_raises(monkeypatch, capfd):
     def failing_lfmm3d(*args, **kwargs):
-        _printf(b"Reallocating\nFMM error\n")
+        _puts(b"Reallocating\nFMM error")
         raise RuntimeError("native failure")
 
     monkeypatch.setattr(fmm3d, "_lfmm3d", failing_lfmm3d)
