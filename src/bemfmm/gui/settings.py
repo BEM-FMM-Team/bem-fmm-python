@@ -19,6 +19,7 @@ class Settings:
         "mode": "tms",
         "output_dir": "",
         "slices": True,
+        "incident_live_drag": False,
         "project": "",
         "recent_projects": "",
         "ask_project": True,

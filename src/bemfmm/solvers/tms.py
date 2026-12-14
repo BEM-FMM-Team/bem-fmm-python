@@ -41,21 +41,19 @@ def neighbor_ints(model: HeadModel, num_neighbors: int, gauss: int = 25):
     return apply_contrast(EC, ineighborE, model.contrast)
 
 
-def coil_rhs(model: HeadModel, coils):
-    # incident field of every coil at the facet centers and the rhs it drives
-    P, t, normals, contrast = model.P, model.t, model.normals, model.contrast
-
-    rhs_b: list[np.ndarray] = []
-    rhs_Einc: list[np.ndarray] = []
+def coil_incident_field(P, t, coils):
+    """Sum the coil fields averaged at the vertices of each facet."""
+    Einc = np.zeros((len(t), 3))
     for coil in coils:
         EincP = inc_field_electric(coil, P, coil.dIdt, prec=1e-1)
-        Einc = 1 / 3 * (EincP[t[:, 0], :] + EincP[t[:, 1], :] + EincP[t[:, 2], :])
-        b = 2 * contrast * np.sum((normals * Einc), 1)
+        Einc += 1 / 3 * (EincP[t[:, 0], :] + EincP[t[:, 1], :] + EincP[t[:, 2], :])
+    return Einc
 
-        rhs_Einc.append(Einc)
-        rhs_b.append(b)
 
-    return sum(rhs_b), sum(rhs_Einc)
+def coil_rhs(model: HeadModel, coils):
+    fields = [coil_incident_field(model.P, model.t, [coil]) for coil in coils]
+    rhs = [2 * model.contrast * np.sum(model.normals * E, axis=1) for E in fields]
+    return sum(rhs), sum(fields)
 
 
 def lowpass(c, area, tneighbor):

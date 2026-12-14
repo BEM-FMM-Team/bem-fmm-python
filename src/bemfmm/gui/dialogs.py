@@ -287,6 +287,7 @@ class SettingsDialog(QDialog):
         )
         ui.outputEdit.setText(values["output_dir"])
         ui.slicesCheck.setChecked(values["slices"])
+        ui.incidentLiveDragCheck.setChecked(values["incident_live_drag"])
 
     def browse(self):
         path = QFileDialog.getExistingDirectory(
@@ -302,6 +303,7 @@ class SettingsDialog(QDialog):
         self.settings["start_mode"] = START_MODES[ui.startModeCombo.currentIndex()]
         self.settings["output_dir"] = ui.outputEdit.text().strip()
         self.settings["slices"] = ui.slicesCheck.isChecked()
+        self.settings["incident_live_drag"] = ui.incidentLiveDragCheck.isChecked()
         super().accept()
 
 

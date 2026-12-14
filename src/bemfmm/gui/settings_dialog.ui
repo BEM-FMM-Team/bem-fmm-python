@@ -142,6 +142,25 @@
     </widget>
    </item>
    <item>
+    <widget class="QGroupBox" name="incidentPreviewGroup">
+     <property name="title">
+      <string>TMS incident field preview</string>
+     </property>
+     <layout class="QVBoxLayout" name="incidentPreviewLayout">
+      <item>
+       <widget class="QCheckBox" name="incidentLiveDragCheck">
+        <property name="toolTip">
+         <string>When unchecked, the preview updates after the coil is released instead of during dragging</string>
+        </property>
+        <property name="text">
+         <string>Update while dragging coils</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
     <spacer name="dialogSpacer">
      <property name="orientation">
       <enum>Qt::Orientation::Vertical</enum>

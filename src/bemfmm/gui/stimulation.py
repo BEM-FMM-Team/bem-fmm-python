@@ -71,6 +71,7 @@ class Stimulation:
         self.electrodes = {}
         self.planes = default_planes()
         self.next_id = 0
+        self.on_coils_changed = None
 
         self.undo_stack = []
         self.redo_stack = []
@@ -81,6 +82,7 @@ class Stimulation:
 
         self.surface = None
         self.align = None
+        self.drag_facing = None
 
     def set_surface(self, P, t):
         self.surface = Surface(P, t)
@@ -91,6 +93,16 @@ class Stimulation:
 
     def nearest(self, xyz):
         return self.surface.nearest(xyz)
+
+    def coil_facing(self, coil):
+        _, _, normal = self.nearest(coil.com)
+        axis = coil.centerline[0] - coil.centerline[1]
+        return -1 if np.dot(axis, normal) < 0 else 1
+
+    def aligned_axis(self, normal, position, facing):
+        _, _, skin_normal = self.nearest(position)
+        sign = -1 if np.dot(normal, skin_normal) < 0 else 1
+        return normal * (facing * sign)
 
     def aligned_pose(self, xyz, distance, bottom_to_com):
         """
@@ -152,12 +164,15 @@ class Stimulation:
 
     # drawing
     def redraw(self):
+        self.drag_facing = None
         self.selected = None
         self.viewport.clear_meshes()
         for coil in self.coils.values():
             self.draw_coil(coil, new=True)
         for electrode in self.electrodes.values():
             self.draw_electrode(electrode, new=True)
+        if self.on_coils_changed:
+            self.on_coils_changed()
 
     def draw_coil(self, coil, new=False):
         key = f"coil:{coil.id}"
@@ -167,6 +182,8 @@ class Stimulation:
             )
         else:
             self.viewport.update_mesh(key, coil.cad_P, coil.centerline)
+        if self.on_coils_changed:
+            self.on_coils_changed()
 
     def draw_electrode(self, electrode, new=False):
         # the skin the solver will imprint, the disk if no facet is inside
@@ -253,17 +270,20 @@ class Stimulation:
         coil.place(coil.com, twisted(axis, twist))
         self.draw_coil(coil)
 
-    def auto_orient(self, id):
-        # points the axis along the surface normal, the twist stays
+    def auto_orient(self, id, facing=None):
+        # points the axis along the surface normal, keeping facing and twist
         coil = self.coils[id]
+        if facing is None:
+            facing = self.coil_facing(coil)
         _, twist = axis_twist(coil.rot)
         if self.align is not None:
             com, normal = self.aligned_pose(coil.com, coil.distance, coil.bottom_to_com)
-            coil.place(com, twisted(normal, twist))
+            hit = com - normal * (coil.distance + coil.bottom_to_com)
+            coil.place(com, twisted(self.aligned_axis(normal, hit, facing), twist))
             self.draw_coil(coil)
             return
         _, _, normal = self.nearest(coil.com)
-        coil.place(coil.com, twisted(normal, twist))
+        coil.place(coil.com, twisted(normal * facing, twist))
         self.draw_coil(coil)
 
     def flip_coil(self, id):
@@ -271,14 +291,17 @@ class Stimulation:
         coil.place(coil.com, flip_quaternion(coil.rot))
         self.draw_coil(coil)
 
-    def set_distance(self, id, distance):
+    def set_distance(self, id, distance, facing=None):
         # sits the coil bottom distance above the nearest surface point
         coil = self.coils[id]
+        if facing is None:
+            facing = self.coil_facing(coil)
         coil.distance = distance
         if self.align is not None:
             # slide along the coil axis, a new anchor could jump to another fold
             axis = coil.centerline[0] - coil.centerline[1]
             axis /= np.linalg.norm(axis)
+            axis *= facing
             hit = self.surface.first_hit(coil.com, -axis)
             if hit is None:
                 hit = self.nearest(coil.com)[1]
@@ -287,34 +310,53 @@ class Stimulation:
             return
         _, point, normal = self.nearest(coil.com)
         coil.place(point + normal * (distance + coil.bottom_to_com))
-        self.auto_orient(id)
+        self.auto_orient(id, facing)
+
+    def begin_coil_drag(self, id):
+        self.drag_facing = (id, self.coil_facing(self.coils[id]))
+
+    def end_coil_drag(self):
+        self.drag_facing = None
 
     def drag_coil(self, id, point):
         coil = self.coils[id]
+        facing = (
+            self.drag_facing[1]
+            if self.drag_facing is not None and self.drag_facing[0] == id
+            else self.coil_facing(coil)
+        )
         if self.align is not None:
-            self.aim_coil(id, point, coil.distance)
+            self.aim_coil(id, point, coil.distance, facing)
             return
         coil.place(point)
-        self.set_distance(id, coil.distance)
+        self.set_distance(id, coil.distance, facing)
 
-    def aim_coil(self, id, target, distance):
+    def aim_coil(self, id, target, distance, facing=None):
         # above the surface point closest to a target inside the head
         coil = self.coils[id]
+        if facing is None:
+            facing = self.coil_facing(coil)
         if self.align is not None:
             coil.distance = distance
             com, normal = self.aligned_pose(target, distance, coil.bottom_to_com)
-            coil.place(com, twisted(normal, axis_twist(coil.rot)[1]))
+            hit = com - normal * (distance + coil.bottom_to_com)
+            axis = self.aligned_axis(normal, hit, facing)
+            coil.place(com, twisted(axis, axis_twist(coil.rot)[1]))
             self.draw_coil(coil)
             return
         coil.place(target)
-        self.set_distance(id, distance)
+        self.set_distance(id, distance, facing)
 
     def delete_coil(self, id):
         self.snapshot()
         del self.coils[id]
+        if self.drag_facing is not None and self.drag_facing[0] == id:
+            self.end_coil_drag()
         self.viewport.remove_mesh(f"coil:{id}")
         if self.selected == f"coil:{id}":
             self.selected = None
+        if self.on_coils_changed:
+            self.on_coils_changed()
 
     # electrodes
     def add_electrode(self, radius=0.005, voltage=None, xyz=None):

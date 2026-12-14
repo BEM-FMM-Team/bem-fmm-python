@@ -106,10 +106,14 @@ class Viewport:
         self.half = 0.1
         self.field = None
         self.scalar_bar = None
+        self.incident_values = {}
+        self.incident_bar = None
+        self.incident_cmap = "viridis"
         self.size = 0.2
 
         self.picker = vtkCellPicker()
         self.picker.PickFromListOn()
+        self.pick_surface = None
 
         self.drag_key = None  # item being moved
         self.grab = None  # (key, x, y) of a press on an item
@@ -183,6 +187,7 @@ class Viewport:
         from vedo import Mesh
 
         colors = colors or {}
+        self.clear_incident_field()
         for mesh in self.surfaces.values():
             self.plt.remove(mesh)
         self.clear_field()
@@ -222,6 +227,8 @@ class Viewport:
     def set_normal_orientation(self, visible):
         self.normal_orientation = bool(visible)
         self._apply_normal_orientation()
+        if self.incident_values:
+            self.show_incident_field(self.incident_values)
         self.render()
 
     def _apply_normal_orientation(self):
@@ -287,8 +294,30 @@ class Viewport:
 
     def set_pick_surface(self, name):
         self.picker.InitializePickList()
-        if name in self.surfaces:
-            self.picker.AddPickList(self.surfaces[name].actor)
+        self.pick_surface = self.surfaces[name].actor if name in self.surfaces else None
+        if self.pick_surface is not None:
+            self.picker.AddPickList(self.pick_surface)
+
+    def pick_placement_surface(self, x, y):
+        actor = self.pick_surface
+        if actor is None:
+            return None
+        visible = actor.GetVisibility()
+        prop = actor.GetProperty()
+        opacity = prop.GetOpacity()
+        try:
+            if not visible:
+                actor.SetVisibility(True)
+            if opacity == 0:
+                prop.SetOpacity(1)
+            if self.picker.Pick(x, y, 0, self.plt.renderer):
+                return np.array(self.picker.GetPickPosition())
+        finally:
+            if not visible:
+                actor.SetVisibility(False)
+            if opacity == 0:
+                prop.SetOpacity(opacity)
+        return None
 
     # coils and electrodes
     def add_mesh(self, key, P, t, color, alpha=1.0, arrow=None, edges=False):
@@ -460,8 +489,9 @@ class Viewport:
                 self.drag_key = key
                 if self.on_drag_begin:
                     self.on_drag_begin()
-            if self.picker.Pick(x, y, 0, self.plt.renderer) and self.on_drag:
-                self.on_drag(np.array(self.picker.GetPickPosition()))
+            point = self.pick_placement_surface(x, y)
+            if point is not None and self.on_drag:
+                self.on_drag(point)
             return True
         if kind == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
             if self.drag_key is not None and self.on_drag_end:
@@ -574,6 +604,42 @@ class Viewport:
         return True
 
     # results
+    def set_incident_colormap(self, cmap):
+        self.incident_cmap = cmap
+        if self.incident_values:
+            self.show_incident_field(self.incident_values)
+
+    def show_incident_field(self, values):
+        from vedo import ScalarBar
+
+        self.clear_incident_field()
+        if not values:
+            self.render()
+            return
+        combined = np.concatenate(list(values.values()))
+        low, high = np.percentile(combined, [0.5, 99.5])
+        self.incident_values = values
+        for name, field in values.items():
+            mesh = self.surfaces[name]
+            mesh.celldata["incident_E"] = field
+            mesh.cmap(self.incident_cmap, "incident_E", on="cells", vmin=low, vmax=high)
+        mesh = self.surfaces[next(iter(values))]
+        self.incident_bar = ScalarBar(
+            mesh, title="Incident E-field (V/m)", c=self.text_color, font_size=18
+        )
+        self.plt.add(self.incident_bar)
+        self.render()
+
+    def clear_incident_field(self):
+        cleared = bool(self.incident_values) or self.incident_bar is not None
+        if self.incident_bar is not None:
+            self.plt.remove(self.incident_bar)
+            self.incident_bar = None
+        if self.incident_values:
+            self.incident_values = {}
+            self._apply_normal_orientation()
+        return cleared
+
     def show_field(self, P, fields, cmap, vmin, vmax, label):
         from vedo import Mesh, ScalarBar
 

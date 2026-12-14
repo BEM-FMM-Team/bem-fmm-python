@@ -3,7 +3,7 @@
 ################################################################################
 ## Form generated from reading UI file 'settings_dialog.ui'
 ##
-## Created by: Qt User Interface Compiler version 6.11.2
+## Created by: Qt User Interface Compiler version 6.11.1
 ##
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
@@ -155,6 +155,17 @@ class Ui_SettingsDialog(object):
 
         self.dialogLayout.addWidget(self.runsGroup)
 
+        self.incidentPreviewGroup = QGroupBox(SettingsDialog)
+        self.incidentPreviewGroup.setObjectName("incidentPreviewGroup")
+        self.incidentPreviewLayout = QVBoxLayout(self.incidentPreviewGroup)
+        self.incidentPreviewLayout.setObjectName("incidentPreviewLayout")
+        self.incidentLiveDragCheck = QCheckBox(self.incidentPreviewGroup)
+        self.incidentLiveDragCheck.setObjectName("incidentLiveDragCheck")
+
+        self.incidentPreviewLayout.addWidget(self.incidentLiveDragCheck)
+
+        self.dialogLayout.addWidget(self.incidentPreviewGroup)
+
         self.dialogSpacer = QSpacerItem(
             20, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding
         )
@@ -258,6 +269,25 @@ class Ui_SettingsDialog(object):
         self.slicesCheck.setText(
             QCoreApplication.translate(
                 "SettingsDialog", "Compute E-field slices after each run", None
+            )
+        )
+        self.incidentPreviewGroup.setTitle(
+            QCoreApplication.translate(
+                "SettingsDialog", "TMS incident field preview", None
+            )
+        )
+        # if QT_CONFIG(tooltip)
+        self.incidentLiveDragCheck.setToolTip(
+            QCoreApplication.translate(
+                "SettingsDialog",
+                "When unchecked, the preview updates after the coil is released instead of during dragging",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.incidentLiveDragCheck.setText(
+            QCoreApplication.translate(
+                "SettingsDialog", "Update while dragging coils", None
             )
         )
 
