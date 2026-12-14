@@ -7,7 +7,7 @@ import pytest
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QApplication, QDialogButtonBox, QGridLayout, QWidget
 
-from bemfmm.gui.dialogs import SettingsDialog
+from bemfmm.gui.dialogs import SettingsDialog, TissueDisplayDialog
 from bemfmm.gui.field_display import (
     AUTO_COLOR_PERCENTILES,
     charge_density_display_scale,
@@ -314,19 +314,28 @@ def test_incident_preview_settings_default_persist_and_restore(app):
 
 
 def test_coil_tissue_controls_mirror_model_without_changing_placement(app):
-    model_widget, coil_widget = QWidget(), QWidget()
-    model_layout, coil_layout = QGridLayout(model_widget), QGridLayout(coil_widget)
+    model_widget = QWidget()
+    model_layout = QGridLayout(model_widget)
+    dialog = TissueDisplayDialog()
     window = SimpleNamespace(
-        ui=SimpleNamespace(displayLayout=model_layout, coilDisplayLayout=coil_layout),
+        ui=SimpleNamespace(displayLayout=model_layout, coilDisplayButton=Mock()),
         model=SimpleNamespace(names=["skin", "brain"]),
+        tissue_display_dialog=dialog,
         apply_display=Mock(),
         apply_surface_styles=Mock(),
         apply_surfaces=Mock(),
     )
     MainWindow.fill_display(window, "skin")
     model_check, model_slider = window.display["brain"]
-    coil_check = coil_layout.itemAtPosition(1, 0).widget()
-    coil_slider = coil_layout.itemAtPosition(1, 1).widget()
+    coil_check, coil_slider = dialog.controls["brain"]
+
+    MainWindow.show_tissue_display(window)
+    app.processEvents()
+    assert dialog.isVisible() and not dialog.isModal()
+    initial_width = coil_slider.width()
+    dialog.resize(760, 450)
+    app.processEvents()
+    assert coil_slider.width() > initial_width
 
     coil_check.setChecked(True)
     coil_slider.setValue(30)
@@ -337,6 +346,17 @@ def test_coil_tissue_controls_mirror_model_without_changing_placement(app):
     assert window.apply_display.call_count == 2
     assert window.apply_surface_styles.call_count == 2
     window.apply_surfaces.assert_not_called()
+    dialog.close()
+    MainWindow.show_tissue_display(window)
+    assert dialog.isVisible() and dialog.controls["brain"][1].value() == 60
+
+    window.model.names = ["skin", "csf"]
+    MainWindow.fill_display(window, "skin")
+    assert dialog.isVisible()
+    assert list(dialog.controls) == ["skin", "csf"]
+    dialog.controls["csf"][0].setChecked(True)
+    assert window.display["csf"][0].isChecked()
+    dialog.close()
 
 
 def test_incident_preview_preserves_pickable_surfaces():

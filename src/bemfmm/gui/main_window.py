@@ -64,6 +64,7 @@ from .dialogs import (
     ExportDialog,
     ProjectDialog,
     SettingsDialog,
+    TissueDisplayDialog,
     empty_folder,
     last_project,
     new_project_from_surfaces,
@@ -220,6 +221,7 @@ class MainWindow(QMainWindow):
         self.aim_id = None  # coil the picked target is for
         self.placing_electrode = False
         self.display = {}
+        self.tissue_display_dialog = None
         self.run_started = datetime.now()
         self.solver_settings = {m: p["Default"] for m, p in SOLVER_PRESETS.items()}
         self.field_drawn = False
@@ -472,6 +474,7 @@ class MainWindow(QMainWindow):
         ui.coilTwist.valueChanged.connect(self.coil_twist_edited)
         ui.coilDistance.valueChanged.connect(self.coil_distance_edited)
         ui.coilDIdt.valueChanged.connect(self.coil_dIdt_edited)
+        ui.coilDisplayButton.clicked.connect(self.show_tissue_display)
         ui.incidentFieldCheck.toggled.connect(self.request_incident_field)
         ui.incidentColormap.currentTextChanged.connect(
             self.viewport.set_incident_colormap
@@ -992,12 +995,11 @@ class MainWindow(QMainWindow):
             self.load_index(path)
 
     def fill_display(self, surface):
-        layouts = (self.ui.displayLayout, self.ui.coilDisplayLayout)
-        for layout in layouts:
-            while layout.count():
-                widget = layout.takeAt(0).widget()
-                if widget is not None:
-                    widget.deleteLater()
+        layout = self.ui.displayLayout
+        while layout.count():
+            widget = layout.takeAt(0).widget()
+            if widget is not None:
+                widget.deleteLater()
         self.display = {}
         for row, name in enumerate(self.model.names):
             checkbox = QCheckBox(name)
@@ -1005,26 +1007,24 @@ class MainWindow(QMainWindow):
             slider = QSlider(Qt.Horizontal)
             slider.setRange(0, 100)
             slider.setValue(100)
-            coil_checkbox = QCheckBox(name)
-            coil_checkbox.setChecked(checkbox.isChecked())
-            coil_slider = QSlider(Qt.Horizontal)
-            coil_slider.setRange(0, 100)
-            coil_slider.setValue(slider.value())
-            checkbox.toggled.connect(coil_checkbox.setChecked)
-            coil_checkbox.toggled.connect(checkbox.setChecked)
-            slider.valueChanged.connect(coil_slider.setValue)
-            coil_slider.valueChanged.connect(slider.setValue)
             checkbox.toggled.connect(self.apply_display)
             slider.valueChanged.connect(self.apply_surface_styles)
-            for layout, check, opacity in zip(
-                layouts, (checkbox, coil_checkbox), (slider, coil_slider)
-            ):
-                layout.addWidget(check, row, 0)
-                layout.addWidget(opacity, row, 1)
+            layout.addWidget(checkbox, row, 0)
+            layout.addWidget(slider, row, 1)
             self.display[name] = (checkbox, slider)
-        for layout in layouts:
-            layout.setColumnStretch(1, 1)
-            layout.setRowStretch(len(self.model.names), 1)
+        layout.setColumnStretch(1, 1)
+        layout.setRowStretch(len(self.model.names), 1)
+        self.ui.coilDisplayButton.setEnabled(bool(self.display))
+        if self.tissue_display_dialog is not None:
+            self.tissue_display_dialog.set_tissues(self.display)
+
+    def show_tissue_display(self):
+        if self.tissue_display_dialog is None:
+            self.tissue_display_dialog = TissueDisplayDialog(self)
+            self.tissue_display_dialog.set_tissues(self.display)
+        self.tissue_display_dialog.show()
+        self.tissue_display_dialog.raise_()
+        self.tissue_display_dialog.activateWindow()
 
     def apply_surface_styles(self):
         for name, (checkbox, slider) in self.display.items():

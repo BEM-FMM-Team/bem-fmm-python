@@ -467,34 +467,11 @@ class Ui_MainWindow(object):
 
         self.coilPageLayout.addLayout(self.coilListButtons)
 
-        self.coilDisplayGroup = QGroupBox(self.coilPage)
-        self.coilDisplayGroup.setObjectName("coilDisplayGroup")
-        self.coilDisplayGroupLayout = QVBoxLayout(self.coilDisplayGroup)
-        self.coilDisplayGroupLayout.setObjectName("coilDisplayGroupLayout")
-        self.coilDisplayScroll = QScrollArea(self.coilDisplayGroup)
-        self.coilDisplayScroll.setObjectName("coilDisplayScroll")
-        sizePolicy1 = QSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored
-        )
-        sizePolicy1.setHorizontalStretch(0)
-        sizePolicy1.setVerticalStretch(0)
-        sizePolicy1.setHeightForWidth(
-            self.coilDisplayScroll.sizePolicy().hasHeightForWidth()
-        )
-        self.coilDisplayScroll.setSizePolicy(sizePolicy1)
-        self.coilDisplayScroll.setMinimumSize(QSize(0, 32))
-        self.coilDisplayScroll.setMaximumSize(QSize(16777215, 90))
-        self.coilDisplayScroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.coilDisplayScroll.setWidgetResizable(True)
-        self.coilDisplayContents = QWidget()
-        self.coilDisplayContents.setObjectName("coilDisplayContents")
-        self.coilDisplayLayout = QGridLayout(self.coilDisplayContents)
-        self.coilDisplayLayout.setObjectName("coilDisplayLayout")
-        self.coilDisplayScroll.setWidget(self.coilDisplayContents)
+        self.coilDisplayButton = QPushButton(self.coilPage)
+        self.coilDisplayButton.setObjectName("coilDisplayButton")
+        self.coilDisplayButton.setEnabled(False)
 
-        self.coilDisplayGroupLayout.addWidget(self.coilDisplayScroll)
-
-        self.coilPageLayout.addWidget(self.coilDisplayGroup)
+        self.coilPageLayout.addWidget(self.coilDisplayButton)
 
         self.incidentFieldLayout = QHBoxLayout()
         self.incidentFieldLayout.setObjectName("incidentFieldLayout")
@@ -1051,15 +1028,15 @@ class Ui_MainWindow(object):
         self.planeSliceLayout.setObjectName("planeSliceLayout")
         self.planeSliceInfo = QLabel(self.planesTab)
         self.planeSliceInfo.setObjectName("planeSliceInfo")
-        sizePolicy2 = QSizePolicy(
+        sizePolicy1 = QSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
         )
-        sizePolicy2.setHorizontalStretch(0)
-        sizePolicy2.setVerticalStretch(0)
-        sizePolicy2.setHeightForWidth(
+        sizePolicy1.setHorizontalStretch(0)
+        sizePolicy1.setVerticalStretch(0)
+        sizePolicy1.setHeightForWidth(
             self.planeSliceInfo.sizePolicy().hasHeightForWidth()
         )
-        self.planeSliceInfo.setSizePolicy(sizePolicy2)
+        self.planeSliceInfo.setSizePolicy(sizePolicy1)
         self.planeSliceInfo.setWordWrap(True)
 
         self.planeSliceLayout.addWidget(self.planeSliceInfo)
@@ -1557,13 +1534,13 @@ class Ui_MainWindow(object):
         self.splitter.addWidget(self.sideTabs)
         self.viewTabs = QTabWidget(self.splitter)
         self.viewTabs.setObjectName("viewTabs")
-        sizePolicy3 = QSizePolicy(
+        sizePolicy2 = QSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
-        sizePolicy3.setHorizontalStretch(1)
-        sizePolicy3.setVerticalStretch(0)
-        sizePolicy3.setHeightForWidth(self.viewTabs.sizePolicy().hasHeightForWidth())
-        self.viewTabs.setSizePolicy(sizePolicy3)
+        sizePolicy2.setHorizontalStretch(1)
+        sizePolicy2.setVerticalStretch(0)
+        sizePolicy2.setHeightForWidth(self.viewTabs.sizePolicy().hasHeightForWidth())
+        self.viewTabs.setSizePolicy(sizePolicy2)
         self.viewTabs.setDocumentMode(True)
         self.sceneTab = QWidget()
         self.sceneTab.setObjectName("sceneTab")
@@ -1572,13 +1549,13 @@ class Ui_MainWindow(object):
         self.sceneTabLayout.setContentsMargins(0, 0, 0, 0)
         self.viewPort = QWidget(self.sceneTab)
         self.viewPort.setObjectName("viewPort")
-        sizePolicy4 = QSizePolicy(
+        sizePolicy3 = QSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
-        sizePolicy4.setHorizontalStretch(0)
-        sizePolicy4.setVerticalStretch(1)
-        sizePolicy4.setHeightForWidth(self.viewPort.sizePolicy().hasHeightForWidth())
-        self.viewPort.setSizePolicy(sizePolicy4)
+        sizePolicy3.setHorizontalStretch(0)
+        sizePolicy3.setVerticalStretch(1)
+        sizePolicy3.setHeightForWidth(self.viewPort.sizePolicy().hasHeightForWidth())
+        self.viewPort.setSizePolicy(sizePolicy3)
 
         self.sceneTabLayout.addWidget(self.viewPort)
 
@@ -1589,10 +1566,10 @@ class Ui_MainWindow(object):
         self.convergenceTabLayout.setObjectName("convergenceTabLayout")
         self.convergencePlot = QWidget(self.convergenceTab)
         self.convergencePlot.setObjectName("convergencePlot")
-        sizePolicy4.setHeightForWidth(
+        sizePolicy3.setHeightForWidth(
             self.convergencePlot.sizePolicy().hasHeightForWidth()
         )
-        self.convergencePlot.setSizePolicy(sizePolicy4)
+        self.convergencePlot.setSizePolicy(sizePolicy3)
 
         self.convergenceTabLayout.addWidget(self.convergencePlot)
 
@@ -1637,8 +1614,8 @@ class Ui_MainWindow(object):
 
         self.sliceInfo = QLabel(self.slicesTab)
         self.sliceInfo.setObjectName("sliceInfo")
-        sizePolicy2.setHeightForWidth(self.sliceInfo.sizePolicy().hasHeightForWidth())
-        self.sliceInfo.setSizePolicy(sizePolicy2)
+        sizePolicy1.setHeightForWidth(self.sliceInfo.sizePolicy().hasHeightForWidth())
+        self.sliceInfo.setSizePolicy(sizePolicy1)
 
         self.sliceControls.addWidget(self.sliceInfo)
 
@@ -1712,8 +1689,8 @@ class Ui_MainWindow(object):
 
         self.slicesPlot = QWidget(self.slicesTab)
         self.slicesPlot.setObjectName("slicesPlot")
-        sizePolicy4.setHeightForWidth(self.slicesPlot.sizePolicy().hasHeightForWidth())
-        self.slicesPlot.setSizePolicy(sizePolicy4)
+        sizePolicy3.setHeightForWidth(self.slicesPlot.sizePolicy().hasHeightForWidth())
+        self.slicesPlot.setSizePolicy(sizePolicy3)
 
         self.slicesTabLayout.addWidget(self.slicesPlot)
 
@@ -1724,10 +1701,10 @@ class Ui_MainWindow(object):
         self.electrodesTabLayout.setObjectName("electrodesTabLayout")
         self.electrodesPlot = QWidget(self.electrodesTab)
         self.electrodesPlot.setObjectName("electrodesPlot")
-        sizePolicy4.setHeightForWidth(
+        sizePolicy3.setHeightForWidth(
             self.electrodesPlot.sizePolicy().hasHeightForWidth()
         )
-        self.electrodesPlot.setSizePolicy(sizePolicy4)
+        self.electrodesPlot.setSizePolicy(sizePolicy3)
 
         self.electrodesTabLayout.addWidget(self.electrodesPlot)
 
@@ -2228,8 +2205,17 @@ class Ui_MainWindow(object):
         self.coilAlphaLabel.setText(
             QCoreApplication.translate("MainWindow", "Opacity", None)
         )
-        self.coilDisplayGroup.setTitle(
-            QCoreApplication.translate("MainWindow", "Visible tissues", None)
+        # if QT_CONFIG(tooltip)
+        self.coilDisplayButton.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Open a resizable window to choose visible tissues and their opacity",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.coilDisplayButton.setText(
+            QCoreApplication.translate("MainWindow", "Tissue display...", None)
         )
         # if QT_CONFIG(tooltip)
         self.incidentFieldCheck.setToolTip(

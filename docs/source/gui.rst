@@ -128,11 +128,12 @@ Backspace) removes the selected one while this tab is open or after a click in
 the 3D view. Clicking a coil in the 3D view selects it, clicking empty
 space in the view or the list, or pressing Esc, clears the selection.
 
-**Visible tissues** selects the surfaces shown in the 3D view and their
-opacity. These controls mirror **Display** on the Model tab; lower the opacity
-of an outer tissue or hide it to see an inner one. They do not change the
-Place on or Align to surfaces: coil placement and automatic orientation remain
-on the configured surfaces, even when those surfaces are hidden.
+**Tissue display...** opens a resizable window to choose the surfaces shown in
+the 3D view and their opacity. It can stay open while placing coils, and its
+controls mirror **Display** on the Model tab. Lower the opacity of an outer
+tissue or hide it to see an inner one. These controls do not change the Place
+on or Align to surfaces: coil placement and automatic orientation remain on
+the configured surfaces, even when those surfaces are hidden.
 
 **Show incident E-field** previews the magnitude of the combined primary
 electric field of all placed coils on the visible tissue surfaces, in V/m.

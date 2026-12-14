@@ -475,43 +475,16 @@
               </layout>
              </item>
              <item>
-              <widget class="QGroupBox" name="coilDisplayGroup">
-               <property name="title">
-                <string>Visible tissues</string>
+              <widget class="QPushButton" name="coilDisplayButton">
+               <property name="enabled">
+                <bool>false</bool>
                </property>
-               <layout class="QVBoxLayout" name="coilDisplayGroupLayout">
-                <item>
-                 <widget class="QScrollArea" name="coilDisplayScroll">
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Expanding" vsizetype="Ignored">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
-                  <property name="minimumSize">
-                   <size>
-                    <width>0</width>
-                    <height>32</height>
-                   </size>
-                  </property>
-                  <property name="maximumSize">
-                   <size>
-                    <width>16777215</width>
-                    <height>90</height>
-                   </size>
-                  </property>
-                  <property name="frameShape">
-                   <enum>QFrame::Shape::NoFrame</enum>
-                  </property>
-                  <property name="widgetResizable">
-                   <bool>true</bool>
-                  </property>
-                  <widget class="QWidget" name="coilDisplayContents">
-                   <layout class="QGridLayout" name="coilDisplayLayout"/>
-                  </widget>
-                 </widget>
-                </item>
-               </layout>
+               <property name="toolTip">
+                <string>Open a resizable window to choose visible tissues and their opacity</string>
+               </property>
+               <property name="text">
+                <string>Tissue display...</string>
+               </property>
               </widget>
              </item>
              <item>
