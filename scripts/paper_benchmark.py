@@ -65,10 +65,10 @@ STEPS = {
 
 # first guess of a case's peak memory before this machine has run its
 # smaller meshes: MB, then KB per facet, per facet and neighbor integral,
-# per facet and potential integral. Fitted to 36 runs on a 3 shell sphere
-# (2.7k to 43k facets); it gives ~32 GB for TES Default on the head, which
-# needs 33 GiB
-MEMORY_GUESS = {"tms": (1130, 0.12, 0.018, 0), "tdcs": (240, 5.2, 0.038, 0.027)}
+# per facet and potential integral. Fitted to the 36 head runs at 1:1 and
+# 1:4 on ARC-11 (windows, peak working set) to within 20%. The potential
+# integrals are freed before the peak, so they add nothing
+MEMORY_GUESS = {"tms": (150, 4.7, 0.015, 0), "tdcs": (0, 6.5, 0.062, 0)}
 
 # exit code of a case that was not run since it would not fit in memory
 SKIPPED = 3
