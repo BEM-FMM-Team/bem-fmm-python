@@ -67,12 +67,13 @@ neighboring surface.
 Sim4Life 40 tissue head
 -----------------------
 
-``examples/makaroff-40`` holds the project file and tissue index of the
-Sim4Life 40 tissue head: the X/Y flip, interface deduplication, Taubin
-smoothing, its tDCS conductivities in S/m and its colors. Its 40 surfaces
-(``snm_*.stl``, about 117 MB) are too large for the repository. Copy them into
-that folder, or copy the two ``.yaml`` files next to them, and open the folder
-with **Open folder...**. Runs and setups made there are not tracked by git.
+Models too large for this repository, such as the Sim4Life 40 tissue head
+(40 surfaces, ``snm_*.stl``, about 117 MB), are kept in the private repository
+``BEM-FMM-Team/models``, one project folder each. ``makaroff-40`` there holds
+the surfaces, the tissue index with its tDCS conductivities in S/m, and
+``project.yaml`` with the X/Y flip, interface deduplication, Taubin smoothing
+and its colors. Open the folder with **Open folder...** or pass it as
+``--project``.
 
 Default conductivities
 ----------------------
