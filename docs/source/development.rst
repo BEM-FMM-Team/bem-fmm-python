@@ -16,6 +16,10 @@ The tests turn the cache off (``BEMFMM_NO_CACHE=1``) so they always solve. The
 TMS and TES reference numbers in ``tests/test_solvers.py`` pin the numerics.
 If a change moves them, it changed the numerics.
 
+Those solver tests take minutes each, so they are marked ``slow`` and CI runs
+``pytest -m "not slow"``. ``sbatch scripts/turing.sbatch`` runs all of them on
+a Turing node and lists the slowest at the end.
+
 ``benchmark.py --save before.json`` and ``--compare before.json`` check a
 change against the numbers from before it.
 

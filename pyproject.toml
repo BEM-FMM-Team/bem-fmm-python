@@ -64,6 +64,8 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 pythonpath = ["src"]
+# ci runs -m "not slow", scripts/turing.sbatch runs everything
+markers = ["slow: solves on the sphere, minutes each"]
 
 [tool.uv]
 index-url = "https://bem-fmm-team.github.io/simple-index/simple/"

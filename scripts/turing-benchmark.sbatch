@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# runs scripts/paper_benchmark.py on a whole node of wpi's turing cluster,
-# every core on the solver. Submit from the repo root on a login node,
+# runs scripts/paper_benchmark.py on 32 cores and 256 GB of wpi's turing
+# cluster, every core on the solver. Submit from the repo root on a login node,
 # arguments go on to paper_benchmark.py run:
 #
 #     module load slurm
@@ -10,15 +10,22 @@
 # runs land in benchmark-$MACHINE.jsonl (TURING when not set), the log with
 # the machine and the table in benchmark-<job id>.out. Runs already in the
 # jsonl are skipped, so submitting again after the time limit carries on.
-# The EPYC-9654 nodes are the biggest cpu only ones in short: 192 cores,
-# 1.5 TB (sinfo, 2026-12-09), the only ones that fit TES on the 1:16 mesh
+# 256 GB fits everything up to the 1:4 mesh. TES on the 1:16 mesh needs ~550
+# GB (MEMORY_GUESS), and a case that runs out is kept as failed and not tried
+# again, so give the 1:16 mesh its own job with the memory it needs:
+#
+#     sbatch scripts/turing-benchmark.sbatch --refine 0 --refine 1
+#     sbatch --mem=600G scripts/turing-benchmark.sbatch --refine 2
+#
+# the EPYC-9654 nodes have 192 cores and 1.5 TB (sinfo, 2026-12-09), so the
+# times all come from the same cpu
 #SBATCH --job-name=bemfmm-benchmark
 #SBATCH --partition=short
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --constraint=EPYC-9654
-#SBATCH --exclusive
-#SBATCH --mem=0
+#SBATCH --cpus-per-task=32
+#SBATCH --mem=256G
 #SBATCH --time=1-00:00:00
 #SBATCH --output=benchmark-%j.out
 
@@ -49,8 +56,8 @@ if ! cmp -s pyproject.toml .venv/pyproject.toml; then
 fi
 
 # fmm3d and cbemfmm are openmp, numpy and scipy use blas threads
-export OMP_NUM_THREADS="$SLURM_CPUS_ON_NODE"
-export OPENBLAS_NUM_THREADS="$SLURM_CPUS_ON_NODE" MKL_NUM_THREADS="$SLURM_CPUS_ON_NODE"
+export OMP_NUM_THREADS="$SLURM_CPUS_PER_TASK"
+export OPENBLAS_NUM_THREADS="$SLURM_CPUS_PER_TASK" MKL_NUM_THREADS="$SLURM_CPUS_PER_TASK"
 
-echo "$(hostname): $SLURM_CPUS_ON_NODE cores, job $SLURM_JOB_ID"
+echo "$(hostname): $SLURM_CPUS_PER_TASK cores, job $SLURM_JOB_ID"
 .venv/bin/python scripts/paper_benchmark.py run --machine "${MACHINE:-TURING}" "$@"

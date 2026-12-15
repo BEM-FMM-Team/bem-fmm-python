@@ -37,6 +37,7 @@ TDCS_CURRENTS = [
 UNIFORM_NORM_C = 493.7848575424039
 
 
+@pytest.mark.slow
 def test_tms_default_coil(sphere, tmp_path):
     result = tms.solve(sphere, [default_coil()])
     c, Emag, En = result.fields["c"], result.fields["Emag"], result.fields["En"]
@@ -59,6 +60,7 @@ def test_tms_default_coil(sphere, tmp_path):
     assert again.info["coils"][0]["type"] == "default"
 
 
+@pytest.mark.slow
 def test_tdcs_three_electrodes(sphere, monkeypatch):
     electrodes = [
         Electrode("E0", [0, 0, 0.042], 0.008, 1.0),
@@ -89,6 +91,7 @@ def test_tdcs_three_electrodes(sphere, monkeypatch):
     )
 
 
+@pytest.mark.slow
 def test_tdcs_gauss(sphere):
     electrodes = [
         Electrode("E0", [0, 0, 0.042], 0.008, 1.0),
@@ -104,6 +107,7 @@ def test_tdcs_gauss(sphere):
     assert np.abs(currents / TDCS_CURRENTS - 1).max() > 1e-5
 
 
+@pytest.mark.slow
 def test_tdcs_symmetric_pair(sphere):
     electrodes = [
         Electrode("A", [0, 0, 0.042], 0.008, 1.0),
@@ -115,6 +119,7 @@ def test_tdcs_symmetric_pair(sphere):
     np.testing.assert_allclose(result.info["power"], 2 * a, rtol=1e-6)
 
 
+@pytest.mark.slow
 def test_potential_integrals_by_source_facet(sphere):
     # the rows picked out of the integrals over the neighbors of every facet
     rows = np.array([5, 3000, 7000, 13000])
@@ -156,6 +161,7 @@ def test_subdivided_field_is_the_direct_sum(sphere):
     )
 
 
+@pytest.mark.slow
 def test_uniform_field_is_shielded(sphere):
     # no current leaves into air, so the total field inside must vanish
     result = uniform.solve(sphere)
