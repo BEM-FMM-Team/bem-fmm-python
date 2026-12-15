@@ -128,6 +128,26 @@ Backspace) removes the selected one while this tab is open or after a click in
 the 3D view. Clicking a coil in the 3D view selects it, clicking empty
 space in the view or the list, or pressing Esc, clears the selection.
 
+**Tissue display...** opens a resizable window to choose the surfaces shown in
+the 3D view and their opacity. It can stay open while placing coils, and its
+controls mirror **Display** on the Model tab. Lower the opacity of an outer
+tissue or hide it to see an inner one. These controls do not change the Place
+on or Align to surfaces: coil placement and automatic orientation remain on
+the configured surfaces, even when those surfaces are hidden.
+
+**Show incident E-field** previews the magnitude of the combined primary
+electric field of all placed coils on the visible tissue surfaces, in V/m.
+It updates after a coil is released by default, or while dragging if enabled in
+Settings, without running GMRES. Other coil and tissue changes update the
+preview when made. Updates run in the background; the previous preview remains
+visible while a new one is being calculated. The field is averaged over each
+triangle's vertices, as in the TMS solver. This is the coil field alone, not the total
+field after the head's response. A displayed solution takes precedence over
+the preview. **Colormap** changes its colors without recalculating the field;
+the color range uses the 0.5th to 99.5th percentiles over the visible surfaces.
+Small differences from the solver's incident field can occur because the FMM
+approximation depends on the set of vertices evaluated.
+
 **Selected coil**
 
 - **Position** (mm) and **Rotation** (degrees, x y z) of the coil center
@@ -140,7 +160,8 @@ space in the view or the list, or pressing Esc, clears the selection.
 - **Flip**: turns the coil over
 - **Dragging**: press on the coil in the 3D view, move the mouse and release.
   The coil follows the Place on surface under the mouse, the same way Aim at
-  and Auto orient place it
+  and Auto orient place it. Its axis stays on the same inward- or outward-facing
+  side of the placement surface, including when it has been flipped
 - **Aim at**: pick a tissue, press **Pick target**, click a point on that
   tissue and press **Place coil**. The coil goes the set distance above the
   Place on surface, oriented as described under Align to. Selecting another
@@ -376,6 +397,8 @@ Edit > Settings (Ctrl+,):
   tissue is not in their model. ``skin`` unless your models call it something
   else.
 - **Start in**: the last used mode, TMS or TES.
+- **Update while dragging coils**: update the incident-field preview during a
+  drag. Off by default, so it updates after release instead.
 - **Output folder**: where runs on read only projects go, ``__output__`` in
   the working folder when empty.
 - **Compute E-field slices after each run**: the default for the checkbox in

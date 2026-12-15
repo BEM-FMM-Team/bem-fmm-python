@@ -467,6 +467,38 @@ class Ui_MainWindow(object):
 
         self.coilPageLayout.addLayout(self.coilListButtons)
 
+        self.coilDisplayButton = QPushButton(self.coilPage)
+        self.coilDisplayButton.setObjectName("coilDisplayButton")
+        self.coilDisplayButton.setEnabled(False)
+
+        self.coilPageLayout.addWidget(self.coilDisplayButton)
+
+        self.incidentFieldLayout = QHBoxLayout()
+        self.incidentFieldLayout.setObjectName("incidentFieldLayout")
+        self.incidentFieldCheck = QCheckBox(self.coilPage)
+        self.incidentFieldCheck.setObjectName("incidentFieldCheck")
+
+        self.incidentFieldLayout.addWidget(self.incidentFieldCheck)
+
+        self.incidentColormapLabel = QLabel(self.coilPage)
+        self.incidentColormapLabel.setObjectName("incidentColormapLabel")
+
+        self.incidentFieldLayout.addWidget(self.incidentColormapLabel)
+
+        self.incidentColormap = QComboBox(self.coilPage)
+        self.incidentColormap.addItem("")
+        self.incidentColormap.addItem("")
+        self.incidentColormap.addItem("")
+        self.incidentColormap.addItem("")
+        self.incidentColormap.addItem("")
+        self.incidentColormap.addItem("")
+        self.incidentColormap.addItem("")
+        self.incidentColormap.setObjectName("incidentColormap")
+
+        self.incidentFieldLayout.addWidget(self.incidentColormap)
+
+        self.coilPageLayout.addLayout(self.incidentFieldLayout)
+
         self.coilEditor = QGroupBox(self.coilPage)
         self.coilEditor.setObjectName("coilEditor")
         self.coilEditor.setEnabled(False)
@@ -2173,6 +2205,55 @@ class Ui_MainWindow(object):
         self.coilAlphaLabel.setText(
             QCoreApplication.translate("MainWindow", "Opacity", None)
         )
+        # if QT_CONFIG(tooltip)
+        self.coilDisplayButton.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Open a resizable window to choose visible tissues and their opacity",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.coilDisplayButton.setText(
+            QCoreApplication.translate("MainWindow", "Tissue display...", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.incidentFieldCheck.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Preview the combined incident electric field of all coils on visible tissues, without solving",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.incidentFieldCheck.setText(
+            QCoreApplication.translate("MainWindow", "Show incident E-field", None)
+        )
+        self.incidentColormapLabel.setText(
+            QCoreApplication.translate("MainWindow", "Colormap", None)
+        )
+        self.incidentColormap.setItemText(
+            0, QCoreApplication.translate("MainWindow", "viridis", None)
+        )
+        self.incidentColormap.setItemText(
+            1, QCoreApplication.translate("MainWindow", "plasma", None)
+        )
+        self.incidentColormap.setItemText(
+            2, QCoreApplication.translate("MainWindow", "inferno", None)
+        )
+        self.incidentColormap.setItemText(
+            3, QCoreApplication.translate("MainWindow", "cividis", None)
+        )
+        self.incidentColormap.setItemText(
+            4, QCoreApplication.translate("MainWindow", "hot", None)
+        )
+        self.incidentColormap.setItemText(
+            5, QCoreApplication.translate("MainWindow", "jet", None)
+        )
+        self.incidentColormap.setItemText(
+            6, QCoreApplication.translate("MainWindow", "RdBu_r", None)
+        )
+
         self.coilEditor.setTitle(
             QCoreApplication.translate("MainWindow", "Selected coil", None)
         )

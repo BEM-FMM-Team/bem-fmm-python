@@ -7,6 +7,7 @@ import pytest
 
 from bemfmm.coils import default_coil, default_params, make_coil
 from bemfmm.coils.generators import GENERATORS
+from bemfmm.coils.rotation import axis_twist, twisted
 from bemfmm.gui.stimulation import Stimulation
 
 
@@ -68,6 +69,83 @@ def test_aim_follows_the_align_tissue(sphere):
     np.testing.assert_allclose(
         coil.com, hit + normal * (0.020 + coil.bottom_to_com), atol=1e-9
     )
+
+
+@pytest.mark.parametrize(("angle", "facing"), [(40, 1), (140, -1)])
+@pytest.mark.parametrize("separate_align", [False, True])
+def test_drag_preserves_coil_facing_and_keeps_other_coils_still(
+    angle, facing, separate_align
+):
+    points = np.array(
+        [[-0.02, -0.02, 0], [0.02, -0.02, 0], [0.02, 0.02, 0], [-0.02, 0.02, 0]]
+    )
+    triangles = np.array([[0, 1, 2], [0, 2, 3]])
+    stim = Stimulation(Quiet())
+    stim.set_surface(points, triangles)
+    if separate_align:
+        stim.set_align(points - [0, 0, 0.01], triangles)
+    coil, other = default_coil(), default_coil()
+    angle = np.radians(angle)
+    coil.place(
+        np.array([0, 0, 0.04]),
+        twisted(np.array([np.sin(angle), 0, np.cos(angle)]), 35),
+    )
+    coil.distance = 0.01
+    coil_id = stim.insert_coil(coil)
+    stim.insert_coil(other)
+    other_position, other_rotation = other.com.copy(), other.rot.copy()
+    _, initial_twist = axis_twist(coil.rot)
+
+    stim.drag_coil(coil_id, np.array([0.005, 0.004, 0]))
+
+    np.testing.assert_allclose(coil_axis(coil), [0, 0, facing], atol=1e-9)
+    np.testing.assert_allclose(axis_twist(coil.rot)[1], initial_twist, atol=1e-9)
+    assert coil.com[2] > 0
+    np.testing.assert_array_equal(other.com, other_position)
+    np.testing.assert_array_equal(other.rot, other_rotation)
+
+
+@pytest.mark.parametrize("facing", [1, -1])
+def test_drag_gesture_keeps_facing_across_opposite_sides_of_sphere(sphere, facing):
+    stim, coil_id, coil = placed_coil(sphere)
+    stim.aim_coil(coil_id, np.array([0, 0, 0.042]), 0.01)
+    if facing < 0:
+        stim.flip_coil(coil_id)
+    stim.begin_coil_drag(coil_id)
+
+    for point in (np.array([0, 0, -0.042]), np.array([0.042, 0, 0])):
+        stim.drag_coil(coil_id, point)
+        _, _, normal = stim.nearest(coil.com)
+        assert facing * np.dot(coil_axis(coil), normal) > 0.99
+
+    stim.end_coil_drag()
+    assert stim.drag_facing is None
+
+
+@pytest.mark.parametrize("separate_align", [False, True])
+def test_flipped_coil_keeps_facing_when_reoriented_aimed_and_repositioned(
+    separate_align,
+):
+    points = np.array(
+        [[-0.02, -0.02, 0], [0.02, -0.02, 0], [0.02, 0.02, 0], [-0.02, 0.02, 0]]
+    )
+    triangles = np.array([[0, 1, 2], [0, 2, 3]])
+    stim = Stimulation(Quiet())
+    stim.set_surface(points, triangles)
+    if separate_align:
+        stim.set_align(points - [0, 0, 0.01], triangles)
+    coil = default_coil()
+    coil.place(np.array([0, 0, 0.04]), twisted(np.array([0, 0, 1]), 20))
+    coil_id = stim.insert_coil(coil)
+    stim.flip_coil(coil_id)
+
+    stim.auto_orient(coil_id)
+    np.testing.assert_allclose(coil_axis(coil), [0, 0, -1], atol=1e-9)
+    stim.aim_coil(coil_id, np.array([0.005, 0.004, 0]), 0.01)
+    np.testing.assert_allclose(coil_axis(coil), [0, 0, -1], atol=1e-9)
+    stim.set_distance(coil_id, 0.02)
+    np.testing.assert_allclose(coil_axis(coil), [0, 0, -1], atol=1e-9)
+    assert coil.com[2] > 0
 
 
 @pytest.mark.parametrize(

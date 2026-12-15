@@ -55,6 +55,31 @@ def test_wheel_zoom_uses_qt_scroll_delta(angle_delta, pixel_delta, factor):
     viewport.render.assert_called_once_with()
 
 
+def test_pick_placement_surface_when_hidden_and_transparent():
+    from vtkmodules.vtkRenderingCore import vtkActor
+
+    actor = vtkActor()
+    actor.SetVisibility(False)
+    actor.GetProperty().SetOpacity(0)
+    picker = Mock()
+
+    def pick(*args):
+        assert actor.GetVisibility()
+        assert actor.GetProperty().GetOpacity() == 1
+        return True
+
+    picker.Pick.side_effect = pick
+    picker.GetPickPosition.return_value = (1, 2, 3)
+    viewport = Viewport.__new__(Viewport)
+    viewport.pick_surface = actor
+    viewport.picker = picker
+    viewport.plt = SimpleNamespace(renderer=Mock())
+
+    np.testing.assert_array_equal(viewport.pick_placement_surface(20, 30), [1, 2, 3])
+    assert not actor.GetVisibility()
+    assert actor.GetProperty().GetOpacity() == 0
+
+
 @pytest.mark.parametrize(
     ("name", "position", "up"),
     [(name, *orientation) for name, orientation in VIEW_PRESETS.items()],

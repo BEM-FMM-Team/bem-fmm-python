@@ -475,6 +475,51 @@
               </layout>
              </item>
              <item>
+              <widget class="QPushButton" name="coilDisplayButton">
+               <property name="enabled">
+                <bool>false</bool>
+               </property>
+               <property name="toolTip">
+                <string>Open a resizable window to choose visible tissues and their opacity</string>
+               </property>
+               <property name="text">
+                <string>Tissue display...</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <layout class="QHBoxLayout" name="incidentFieldLayout">
+               <item>
+                <widget class="QCheckBox" name="incidentFieldCheck">
+                 <property name="toolTip">
+                  <string>Preview the combined incident electric field of all coils on visible tissues, without solving</string>
+                 </property>
+                 <property name="text">
+                  <string>Show incident E-field</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QLabel" name="incidentColormapLabel">
+                 <property name="text">
+                  <string>Colormap</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QComboBox" name="incidentColormap">
+                 <item><property name="text"><string>viridis</string></property></item>
+                 <item><property name="text"><string>plasma</string></property></item>
+                 <item><property name="text"><string>inferno</string></property></item>
+                 <item><property name="text"><string>cividis</string></property></item>
+                 <item><property name="text"><string>hot</string></property></item>
+                 <item><property name="text"><string>jet</string></property></item>
+                 <item><property name="text"><string>RdBu_r</string></property></item>
+                </widget>
+               </item>
+              </layout>
+             </item>
+             <item>
               <widget class="QGroupBox" name="coilEditor">
                <property name="enabled">
                 <bool>false</bool>

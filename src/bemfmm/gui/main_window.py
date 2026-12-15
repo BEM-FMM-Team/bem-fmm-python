@@ -4,9 +4,10 @@ import tempfile
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
-from PySide6.QtCore import QEvent, QProcess, Qt, QUrl
+from PySide6.QtCore import QEvent, QProcess, QTimer, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -63,6 +64,7 @@ from .dialogs import (
     ExportDialog,
     ProjectDialog,
     SettingsDialog,
+    TissueDisplayDialog,
     empty_folder,
     last_project,
     new_project_from_surfaces,
@@ -73,6 +75,7 @@ from .field_display import (
     AUTO_COLOR_PERCENTILES,
     charge_density_display_scale,
     percentile_color_limits,
+    save_incident_request,
     selected_result_values,
 )
 from .plots import PlotPanel
@@ -218,9 +221,16 @@ class MainWindow(QMainWindow):
         self.aim_id = None  # coil the picked target is for
         self.placing_electrode = False
         self.display = {}
+        self.tissue_display_dialog = None
         self.run_started = datetime.now()
         self.solver_settings = {m: p["Default"] for m, p in SOLVER_PRESETS.items()}
         self.field_drawn = False
+        self.incident_generation = 0
+        self.incident_job = None
+        self.incident_coil_dragging = False
+        self.incident_timer = QTimer(self)
+        self.incident_timer.setSingleShot(True)
+        self.incident_timer.timeout.connect(self.start_incident_field)
         self.result_tissue = "gm"  # tissue results open on, the last one picked
         self.result_tissue_controls = {}
         self.solver_mode = None  # mode the solver boxes currently hold
@@ -240,6 +250,7 @@ class MainWindow(QMainWindow):
         self.viewport.on_point = self.plane_point_picked
 
         self.stim = Stimulation(self.viewport)
+        self.stim.on_coils_changed = self.request_incident_field
         self.runner = SolveRunner(self)
         self.runner.progress.connect(self.solve_progress)
         self.runner.output.connect(self.solve_output)
@@ -463,6 +474,12 @@ class MainWindow(QMainWindow):
         ui.coilTwist.valueChanged.connect(self.coil_twist_edited)
         ui.coilDistance.valueChanged.connect(self.coil_distance_edited)
         ui.coilDIdt.valueChanged.connect(self.coil_dIdt_edited)
+        ui.coilDisplayButton.clicked.connect(self.show_tissue_display)
+        ui.incidentFieldCheck.toggled.connect(self.request_incident_field)
+        ui.incidentColormap.currentTextChanged.connect(
+            self.viewport.set_incident_colormap
+        )
+        ui.incidentFieldCheck.setEnabled(self.viewport.available)
         ui.autoOrientButton.clicked.connect(self.auto_orient)
         ui.flipButton.clicked.connect(self.flip_coil)
         ui.aimButton.toggled.connect(self.aim_toggled)
@@ -991,18 +1008,165 @@ class MainWindow(QMainWindow):
             slider.setRange(0, 100)
             slider.setValue(100)
             checkbox.toggled.connect(self.apply_display)
-            slider.valueChanged.connect(self.apply_display)
+            slider.valueChanged.connect(self.apply_surface_styles)
             layout.addWidget(checkbox, row, 0)
             layout.addWidget(slider, row, 1)
             self.display[name] = (checkbox, slider)
         layout.setColumnStretch(1, 1)
         layout.setRowStretch(len(self.model.names), 1)
+        self.ui.coilDisplayButton.setEnabled(bool(self.display))
+        if self.tissue_display_dialog is not None:
+            self.tissue_display_dialog.set_tissues(self.display)
 
-    def apply_display(self):
+    def show_tissue_display(self):
+        if self.tissue_display_dialog is None:
+            self.tissue_display_dialog = TissueDisplayDialog(self)
+            self.tissue_display_dialog.set_tissues(self.display)
+        self.tissue_display_dialog.show()
+        self.tissue_display_dialog.raise_()
+        self.tissue_display_dialog.activateWindow()
+
+    def apply_surface_styles(self):
         for name, (checkbox, slider) in self.display.items():
             self.viewport.set_surface_style(
                 name, checkbox.isChecked(), slider.value() / 100.0
             )
+
+    def apply_display(self):
+        self.apply_surface_styles()
+        self.request_incident_field()
+
+    def incident_field_active(self):
+        return (
+            self.viewport.available
+            and self.ui.incidentFieldCheck.isChecked()
+            and self.tms
+            and self.model is not None
+            and bool(self.stim.coils)
+            and any(checkbox.isChecked() for checkbox, _ in self.display.values())
+            and not (self.result is not None and self.field_shown())
+        )
+
+    def incident_drag_deferred(self):
+        return (
+            self.incident_coil_dragging
+            and self.viewport.drag_key is not None
+            and not self.settings["incident_live_drag"]
+        )
+
+    def request_incident_field(self, *_):
+        self.incident_generation += 1
+        if not self.incident_field_active():
+            self.incident_timer.stop()
+            if self.viewport.clear_incident_field():
+                self.viewport.render()
+            if self.statusBar().currentMessage() in (
+                "Updating incident E-field preview...",
+                "Incident E-field updates after coil release",
+            ):
+                self.statusBar().clearMessage()
+            return
+        if self.incident_drag_deferred():
+            self.incident_timer.stop()
+            self.statusBar().showMessage("Incident E-field updates after coil release")
+            return
+        self.statusBar().showMessage("Updating incident E-field preview...")
+        if self.incident_job is None and not self.incident_timer.isActive():
+            self.incident_timer.start(50)
+
+    def start_incident_field(self):
+        if (
+            self.incident_job is not None
+            or not self.incident_field_active()
+            or self.incident_drag_deferred()
+        ):
+            return
+        names = [
+            name for name, (checkbox, _) in self.display.items() if checkbox.isChecked()
+        ]
+        coils = list(self.stim.coils.values())
+        input_path = self.temp_dir / "incident-input.npz"
+        output_path = self.temp_dir / "incident-output.npz"
+        try:
+            save_incident_request(
+                input_path, [self.model.surface(name) for name in names], coils
+            )
+        except (OSError, ValueError) as error:
+            self.ui.incidentFieldCheck.setChecked(False)
+            QMessageBox.warning(self, "Incident E-field preview failed", str(error))
+            return
+        process = QProcess(self)
+        process.setProcessChannelMode(QProcess.MergedChannels)
+        job = SimpleNamespace(
+            generation=self.incident_generation,
+            model=self.model,
+            coil_ids=tuple(id(coil) for coil in coils),
+            names=names,
+            output_path=output_path,
+            process=process,
+        )
+        self.incident_job = job
+        process.finished.connect(self.incident_process_finished)
+        process.errorOccurred.connect(self.incident_process_error)
+        process.start(
+            sys.executable,
+            ["-m", "bemfmm.gui.field_display", str(input_path), str(output_path)],
+        )
+
+    def incident_process_error(self, error):
+        if error == QProcess.FailedToStart:
+            job = self.incident_job
+            message = job.process.errorString()
+            job.process.deleteLater()
+            self.incident_field_finished(job.generation, job.model, None, message)
+
+    def incident_process_finished(self, code, status):
+        job = self.incident_job
+        output = bytes(job.process.readAllStandardOutput()).decode(errors="replace")
+        job.process.deleteLater()
+        values, error = None, None
+        if status != QProcess.NormalExit or code != 0:
+            error = output.strip() or f"Preview process exited with code {code}."
+        else:
+            try:
+                with np.load(job.output_path) as data:
+                    values = {
+                        name: data[f"field{i}"] for i, name in enumerate(job.names)
+                    }
+            except (OSError, ValueError, KeyError) as exc:
+                error = str(exc)
+        self.incident_field_finished(job.generation, job.model, values, error)
+
+    def incident_field_finished(self, generation, model, values, error):
+        coil_ids = self.incident_job.coil_ids
+        self.incident_job = None
+        current = generation == self.incident_generation
+        if error is not None and current and self.incident_field_active():
+            self.ui.incidentFieldCheck.setChecked(False)
+            QMessageBox.warning(self, "Incident E-field preview failed", str(error))
+            self.statusBar().clearMessage()
+            return
+        visible = {
+            name for name, (checkbox, _) in self.display.items() if checkbox.isChecked()
+        }
+        if (
+            error is None
+            and self.incident_field_active()
+            and not self.incident_drag_deferred()
+            and (current or self.settings["incident_live_drag"])
+            and model is self.model
+            and coil_ids == tuple(id(coil) for coil in self.stim.coils.values())
+            and set(values) == visible
+        ):
+            self.viewport.show_incident_field(values)
+            if current:
+                self.statusBar().showMessage("Incident E-field preview (V/m)", 5000)
+        if (
+            not current
+            and self.incident_field_active()
+            and not self.incident_drag_deferred()
+        ):
+            self.incident_timer.start(0)
 
     # stimulation
     def set_mode(self, tms):
@@ -1044,6 +1208,7 @@ class MainWindow(QMainWindow):
         self.update_solve_summary()
         self.update_title()
         self.show_mode_result(mode)
+        self.request_incident_field()
 
     def show_mode_result(self, mode):
         # each mode shows its own last result, or none
@@ -1411,6 +1576,7 @@ class MainWindow(QMainWindow):
         self.begin_edit(f"coil:{id}")
         # shown in A/us, stored in A/s
         self.stim.coils[id].dIdt = self.ui.coilDIdt.value() * 1e6
+        self.request_incident_field()
 
     def auto_orient(self):
         id = self.current_id(self.ui.coilList)
@@ -1644,6 +1810,11 @@ class MainWindow(QMainWindow):
     # dragging, done in the 3D view
     def drag_begin(self):
         self.discrete_edit()
+        self.incident_coil_dragging = self.viewport.drag_key.startswith("coil:")
+        if self.incident_coil_dragging:
+            self.stim.begin_coil_drag(self.viewport.drag_key.split(":", 1)[1])
+        if self.incident_drag_deferred():
+            self.request_incident_field()
         self.ui.coilEditor.setEnabled(False)
         self.ui.electrodeEditor.setEnabled(False)
 
@@ -1658,11 +1829,16 @@ class MainWindow(QMainWindow):
             self.stim.move_electrode(id, point)
 
     def drag_end(self):
+        deferred = self.incident_drag_deferred()
+        self.incident_coil_dragging = False
+        self.stim.end_coil_drag()
         ui = self.ui
         ui.coilEditor.setEnabled(self.current_id(ui.coilList) is not None)
         ui.electrodeEditor.setEnabled(self.current_id(ui.electrodeList) is not None)
         self.refresh_coil_editor()
         self.refresh_electrode_editor()
+        if deferred:
+            self.request_incident_field()
 
     # planes
     def set_model_box(self, low, high):
@@ -2376,6 +2552,7 @@ class MainWindow(QMainWindow):
         if mode != self.mode:
             # set_mode finds this result already shown
             (ui.actionModeTMS if mode == "tms" else ui.actionModeTDCS).setChecked(True)
+        self.request_incident_field()
 
     def clear_result(self):
         # no result for this mode, the Results tab and views go back to empty
@@ -2416,6 +2593,7 @@ class MainWindow(QMainWindow):
         self.update_slice_info()
         for panel in self.plots.values():
             panel.refresh()
+        self.request_incident_field()
 
     def result_values(self):
         name = self.ui.resultField.currentData()
@@ -2578,6 +2756,7 @@ class MainWindow(QMainWindow):
             self.apply_display()
             self.field_drawn = False
             self.show_items()
+        self.request_incident_field()
 
     # result tabs
     def draw_convergence(self, figure):
@@ -2770,11 +2949,14 @@ class MainWindow(QMainWindow):
 
     def open_settings(self):
         skin = self.settings["skin"]
+        live_drag = self.settings["incident_live_drag"]
         if SettingsDialog(self.settings, self).exec() != QDialog.Accepted:
             return
         self.apply_theme()
         self.ui.outputDir.setText(self.output_dir())
         self.ui.computeSlices.setChecked(self.settings["slices"])
+        if self.settings["incident_live_drag"] != live_drag:
+            self.request_incident_field()
         new_skin = self.settings["skin"]
         if new_skin != skin and self.model is not None and new_skin in self.model.names:
             for combo in (
@@ -2839,6 +3021,12 @@ class MainWindow(QMainWindow):
             return
         for panel in self.plots.values():
             panel.dock()
+        self.incident_timer.stop()
+        if self.incident_job is not None:
+            process = self.incident_job.process
+            process.blockSignals(True)
+            process.kill()
+            process.waitForFinished()
         self.viewport.close()
         shutil.rmtree(self.temp_dir, ignore_errors=True)
         event.accept()
