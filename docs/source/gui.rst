@@ -243,23 +243,21 @@ Solver settings:
   ========= ========================== ==================================
   Preset    TMS                        TES
   ========= ========================== ==================================
-  Default   4, 40 iterations, 1e-4     64, 512, 80 iterations, 1e-5
-  Accurate  64, 80 iterations, 1e-6    512, 512, 80 iterations, 1e-6
-  Fast      4, 20 iterations, 1e-3     4, 32, 20 iterations, 1e-3
+  Default   32, 80 iterations, 1e-6    32, 16, 80 iterations, 1e-6
+  Accurate  128, 80 iterations, 1e-6   128, 64, 80 iterations, 1e-6
+  Fast      16, 80 iterations, 1e-6    16, 4, 80 iterations, 1e-6
   ========= ========================== ==================================
 
   The numbers are the neighbor integrals, the potential integrals (TES),
   the max iterations and the tolerance. Default is what the command line
   uses, Fast is for benchmarking and quick checks. Changing any of them
   shows **Custom**.
-- **Neighbor integrals**: nearest facets integrated exactly for the E-field (4
-  for TMS, 64 for TES)
+- **Neighbor integrals**: nearest facets integrated exactly for the E-field (32)
 - **Potential integrals**: TES only, nearest facets integrated exactly for the
-  potential on the electrodes (512)
+  potential on the electrodes (16)
 - **Max iterations** and **Tolerance**: when GMRES stops. The defaults are
-  40 and 1e-4 for TMS, 80 and 1e-5 for TES. Each mode keeps its own
-  settings while switching. Tolerance is typed and shown in
-  scientific notation (``1e-6``, ``2.5e-7``), the arrows step by a factor of
+  80 and 1e-6. Each mode keeps its own settings while switching. Tolerance
+  is typed and shown in scientific notation (``1e-6``, ``2.5e-7``), the arrows step by a factor of
   ten
 
 Output:

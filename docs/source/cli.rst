@@ -62,7 +62,7 @@ Options shared by ``tms`` and ``tes``:
     Tissue the electrodes are imprinted on. Defaults to the Place on surface
     stored in the setup, then to the project's skin, then to ``skin``.
 ``--num-neighbors-p``
-    Facets integrated exactly for the potential on the electrodes, 512 by
+    Facets integrated exactly for the potential on the electrodes, 16 by
     default.
 
 After a solve ``tes`` prints a table of the set and solved voltage and the

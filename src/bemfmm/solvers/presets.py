@@ -6,8 +6,8 @@ from .tms import TMSOptions
 SOLVER_PRESETS = {
     "tms": {
         "Default": (TMSOptions.num_neighbors, None, TMSOptions.iter, TMSOptions.relres),
-        "Accurate": (64, None, 80, 1e-6),
-        "Fast": (4, None, 20, 1e-3),
+        "Accurate": (128, None, 80, 1e-6),
+        "Fast": (16, None, 80, 1e-6),
     },
     "tdcs": {
         "Default": (
@@ -16,7 +16,7 @@ SOLVER_PRESETS = {
             TDCSOptions.iter,
             TDCSOptions.relres,
         ),
-        "Accurate": (512, 512, 80, 1e-6),
-        "Fast": (4, 32, 20, 1e-3),
+        "Accurate": (128, 64, 80, 1e-6),
+        "Fast": (16, 4, 80, 1e-6),
     },
 }

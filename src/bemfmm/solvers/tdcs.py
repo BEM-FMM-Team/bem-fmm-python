@@ -40,10 +40,10 @@ from .common import (
 
 @dataclass
 class TDCSOptions:
-    num_neighbors: int = 64
-    num_neighbors_p: int = 512
+    num_neighbors: int = 32
+    num_neighbors_p: int = 16
     iter: int = 80
-    relres: float = 1e-5
+    relres: float = 1e-6
     weight: float = 0.5
     skin: str = "skin"
     gauss: int = 25

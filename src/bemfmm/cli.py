@@ -168,9 +168,9 @@ def tms(
         None, help="Project folder, for its model and runs folder"
     ),
     tissue_index: Optional[str] = None,
-    num_neighbors: int = 4,
-    iter: int = 40,
-    relres: float = 1e-4,
+    num_neighbors: int = 32,
+    iter: int = 80,
+    relres: float = 1e-6,
     weight: float = 0.5,
     output_dir: Optional[str] = None,
     save_format: SaveFormat = "none",
@@ -239,10 +239,10 @@ def tes(
     skin: Optional[str] = typer.Option(
         None, help="Tissue the electrodes sit on, from the setup, project or skin"
     ),
-    num_neighbors: int = 64,
-    num_neighbors_p: int = 512,
+    num_neighbors: int = 32,
+    num_neighbors_p: int = 16,
     iter: int = 80,
-    relres: float = 1e-5,
+    relres: float = 1e-6,
     weight: float = 0.5,
     output_dir: Optional[str] = None,
     save_format: SaveFormat = "none",
