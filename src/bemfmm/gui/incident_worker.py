@@ -6,6 +6,7 @@ import numpy as np
 from bemfmm.charge import coil_incident_field
 
 COIL_ARRAYS = ("Pwire", "Ewire", "Swire", "dIdt")
+DONE = "incident field saved"
 
 
 def coil_arrays(coils):
@@ -55,9 +56,13 @@ def incident_field(P, t, coils):
 
 
 def main():
+    # stays up between updates: the mesh loads once, every line on stdin asks
+    # for the field of the coils file as it is now
     model_path, coils_path, output_path = sys.argv[1:]
     P, t = load_model(model_path)
-    np.save(output_path, incident_field(P, t, load_coils(coils_path)))
+    for _ in sys.stdin:
+        np.save(output_path, incident_field(P, t, load_coils(coils_path)))
+        print(DONE, flush=True)
 
 
 if __name__ == "__main__":

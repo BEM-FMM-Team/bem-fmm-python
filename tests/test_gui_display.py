@@ -139,7 +139,7 @@ def test_coil_move_and_delete_request_preview_updates():
     assert stim.on_coils_changed.call_count == 3
 
 
-def test_incident_preview_kills_stale_job_and_reuses_field(tmp_path, app):
+def test_incident_preview_keeps_one_worker_and_reuses_field(tmp_path, app):
     from bemfmm.coils import default_coil
 
     class Controller(QObject):
@@ -149,10 +149,14 @@ def test_incident_preview_kills_stale_job_and_reuses_field(tmp_path, app):
         incident_current = MainWindow.incident_current
         show_incident_field = MainWindow.show_incident_field
         start_incident_field = MainWindow.start_incident_field
-        stop_incident_job = MainWindow.stop_incident_job
+        start_incident_worker = MainWindow.start_incident_worker
+        stop_incident_worker = MainWindow.stop_incident_worker
+        read_incident_output = MainWindow.read_incident_output
+        incident_worker_output = MainWindow.incident_worker_output
+        incident_worker_error = MainWindow.incident_worker_error
+        incident_worker_exited = MainWindow.incident_worker_exited
+        incident_failed = MainWindow.incident_failed
         incident_field_finished = MainWindow.incident_field_finished
-        incident_process_finished = MainWindow.incident_process_finished
-        incident_process_error = MainWindow.incident_process_error
 
         def statusBar(self):
             return self.status
@@ -175,9 +179,11 @@ def test_incident_preview_kills_stale_job_and_reuses_field(tmp_path, app):
     window.settings = {"incident_live_drag": True}
     window.incident_coil_dragging = False
     window.status = Mock()
+    window.incident_worker = None
+    window.incident_model = None
+    window.incident_output = ""
     window.incident_job = None
     window.incident_field = None
-    window.incident_model = None
     window.temp_dir = tmp_path
     window.incident_timer = QTimer()
     window.incident_timer.setSingleShot(True)
@@ -188,7 +194,7 @@ def test_incident_preview_kills_stale_job_and_reuses_field(tmp_path, app):
     while window.incident_job is None and time.monotonic() < deadline:
         app.processEvents()
         time.sleep(0.005)
-    stale = window.incident_job.process.processId()
+    worker = window.incident_worker
     coil.dIdt *= 2
     window.request_incident_field()
     while (
@@ -197,7 +203,9 @@ def test_incident_preview_kills_stale_job_and_reuses_field(tmp_path, app):
         app.processEvents()
         time.sleep(0.005)
 
-    assert not psutil.pid_exists(stale)
+    # the first field was stale when it landed, the same worker ran the second
+    assert window.incident_worker is worker
+    pid = worker.processId()
     window.viewport.show_incident_field.assert_called_once()
     shown = window.viewport.show_incident_field.call_args.args[0]["skin"]
     np.testing.assert_allclose(shown, incident_field(points, triangles, [coil]))
@@ -206,6 +214,10 @@ def test_incident_preview_kills_stale_job_and_reuses_field(tmp_path, app):
 
     assert window.incident_job is None and not window.incident_timer.isActive()
     assert window.viewport.show_incident_field.call_count == 2
+
+    window.stop_incident_worker()
+
+    assert not psutil.pid_exists(pid)
 
 
 def test_incident_preview_settings_default_persist_and_restore(app):

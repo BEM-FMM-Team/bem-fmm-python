@@ -77,7 +77,7 @@ from .field_display import (
     percentile_color_limits,
     selected_result_values,
 )
-from .incident_worker import coil_arrays, same_coils, save_coils, save_model
+from .incident_worker import DONE, coil_arrays, same_coils, save_coils, save_model
 from .plots import PlotPanel
 from .settings import Settings
 from .solve_runner import STAGES, SolveRunner
@@ -225,9 +225,11 @@ class MainWindow(QMainWindow):
         self.run_started = datetime.now()
         self.solver_settings = {m: p["Default"] for m, p in SOLVER_PRESETS.items()}
         self.field_drawn = False
-        self.incident_job = None
+        self.incident_worker = None  # process that stays up between updates
+        self.incident_model = None  # model the worker holds
+        self.incident_output = ""
+        self.incident_job = None  # model and coils the worker is computing
         self.incident_field = None  # last whole-model field, with its model and coils
-        self.incident_model = None  # model last written to the temp dir
         self.incident_coil_dragging = False
         self.incident_timer = QTimer(self)
         self.incident_timer.setSingleShot(True)
@@ -1058,7 +1060,7 @@ class MainWindow(QMainWindow):
     def request_incident_field(self, *_):
         if not self.incident_field_active():
             self.incident_timer.stop()
-            self.stop_incident_job()
+            self.stop_incident_worker()
             if self.viewport.clear_incident_field():
                 self.viewport.render()
             if self.statusBar().currentMessage() in (
@@ -1074,7 +1076,6 @@ class MainWindow(QMainWindow):
         if self.incident_current(self.incident_field):
             # coils and model unchanged, the last field covers every tissue
             self.incident_timer.stop()
-            self.stop_incident_job()
             self.show_incident_field()
             return
         self.statusBar().showMessage("Updating incident E-field preview...")
@@ -1104,83 +1105,94 @@ class MainWindow(QMainWindow):
     def start_incident_field(self):
         if not self.incident_field_active() or self.incident_drag_deferred():
             return
-        if self.incident_job is not None and self.incident_coil_dragging:
-            # a live drag lets the running job land, killing one on every
-            # move would never show a field
+        if self.incident_job is not None:
+            # the worker is busy, its field lands first and asks again
             return
-        self.stop_incident_job()
         coils = coil_arrays(self.stim.coils.values())
-        model_path = self.temp_dir / "incident-model.npz"
-        coils_path = self.temp_dir / "incident-coils.npz"
-        output_path = self.temp_dir / "incident-field.npy"
         try:
-            if self.incident_model is not self.model:
-                save_model(model_path, self.model.P, self.model.t)
-                self.incident_model = self.model
-            save_coils(coils_path, coils)
+            if self.incident_worker is None or self.incident_model is not self.model:
+                self.start_incident_worker()
+            save_coils(self.temp_dir / "incident-coils.npz", coils)
         except (OSError, ValueError) as error:
-            self.ui.incidentFieldCheck.setChecked(False)
-            QMessageBox.warning(self, "Incident E-field preview failed", str(error))
+            self.incident_failed(str(error))
             return
+        self.incident_job = SimpleNamespace(model=self.model, coils=coils)
+        self.incident_worker.write(b"\n")
+
+    def start_incident_worker(self):
+        self.stop_incident_worker()
+        model_path = self.temp_dir / "incident-model.npz"
+        save_model(model_path, self.model.P, self.model.t)
+        self.incident_model = self.model
+        self.incident_output = ""
         process = QProcess(self)
         process.setProcessChannelMode(QProcess.MergedChannels)
-        self.incident_job = SimpleNamespace(
-            model=self.model, coils=coils, output_path=output_path, process=process
-        )
-        process.finished.connect(self.incident_process_finished)
-        process.errorOccurred.connect(self.incident_process_error)
+        process.readyReadStandardOutput.connect(self.incident_worker_output)
+        process.finished.connect(self.incident_worker_exited)
+        process.errorOccurred.connect(self.incident_worker_error)
         process.start(
             sys.executable,
             [
                 "-m",
                 "bemfmm.gui.incident_worker",
                 str(model_path),
-                str(coils_path),
-                str(output_path),
+                str(self.temp_dir / "incident-coils.npz"),
+                str(self.temp_dir / "incident-field.npy"),
             ],
         )
+        self.incident_worker = process
 
-    def stop_incident_job(self):
-        if self.incident_job is None:
+    def stop_incident_worker(self):
+        if self.incident_worker is None:
             return
-        process = self.incident_job.process
+        process, self.incident_worker = self.incident_worker, None
         self.incident_job = None
-        # a killed job must not report back as the next one
+        # a killed worker must not report back
         process.blockSignals(True)
         process.kill()
         process.waitForFinished()
         process.deleteLater()
 
-    def incident_process_error(self, error):
-        if error == QProcess.FailedToStart:
-            self.incident_field_finished(None, self.incident_job.process.errorString())
+    def read_incident_output(self):
+        output = bytes(self.incident_worker.readAllStandardOutput())
+        self.incident_output += output.decode(errors="replace").replace("\r", "")
 
-    def incident_process_finished(self, code, status):
-        job = self.incident_job
-        output = bytes(job.process.readAllStandardOutput()).decode(errors="replace")
-        field, error = None, None
-        if status != QProcess.NormalExit or code != 0:
-            error = output.strip() or f"Preview process exited with code {code}."
-        else:
-            try:
-                field = np.load(job.output_path)
-            except (OSError, ValueError) as exc:
-                error = str(exc)
-        self.incident_field_finished(field, error)
-
-    def incident_field_finished(self, field, error):
-        job = self.incident_job
-        self.incident_job = None
-        job.process.deleteLater()
-        if error is not None:
-            if self.incident_field_active():
-                self.ui.incidentFieldCheck.setChecked(False)
-                QMessageBox.warning(self, "Incident E-field preview failed", str(error))
-                self.statusBar().clearMessage()
+    def incident_worker_output(self):
+        self.read_incident_output()
+        if f"{DONE}\n" not in self.incident_output or self.incident_job is None:
             return
-        self.incident_field = SimpleNamespace(
-            model=job.model, coils=job.coils, field=field
+        self.incident_output = ""
+        try:
+            field = np.load(self.temp_dir / "incident-field.npy")
+        except (OSError, ValueError) as error:
+            self.incident_failed(str(error))
+            return
+        self.incident_field_finished(field)
+
+    def incident_worker_error(self, error):
+        if error == QProcess.FailedToStart:
+            self.incident_failed(self.incident_worker.errorString())
+
+    def incident_worker_exited(self, code, status):
+        # only a worker that died on its own gets here
+        self.read_incident_output()
+        self.incident_failed(
+            self.incident_output.strip() or f"Preview process exited with code {code}."
         )
+
+    def incident_failed(self, message):
+        self.stop_incident_worker()
+        if self.incident_field_active():
+            self.ui.incidentFieldCheck.setChecked(False)
+            QMessageBox.warning(self, "Incident E-field preview failed", message)
+            self.statusBar().clearMessage()
+
+    def incident_field_finished(self, field):
+        job, self.incident_job = self.incident_job, None
+        if not self.incident_current(self.incident_field):
+            self.incident_field = SimpleNamespace(
+                model=job.model, coils=job.coils, field=field
+            )
         if not self.incident_field_active() or self.incident_drag_deferred():
             return
         current = self.incident_current(self.incident_field)
@@ -3045,7 +3057,7 @@ class MainWindow(QMainWindow):
         for panel in self.plots.values():
             panel.dock()
         self.incident_timer.stop()
-        self.stop_incident_job()
+        self.stop_incident_worker()
         self.viewport.close()
         shutil.rmtree(self.temp_dir, ignore_errors=True)
         event.accept()
