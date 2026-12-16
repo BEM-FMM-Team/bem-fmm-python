@@ -188,11 +188,7 @@ class Stimulation:
     def draw_electrode(self, electrode, new=False):
         # the skin the solver will imprint, the disk if no facet is inside
         key = f"electrode:{electrode.id}"
-        circular = all(
-            item.shape["name"].casefold() == "circle"
-            and np.isclose(item.scale_x, item.scale_y)
-            for item in self.electrodes.values()
-        )
+        circular = all(item.is_circle for item in self.electrodes.values())
         patch = self.surface.imprint(
             electrode.center,
             electrode.effective_radius,
@@ -412,7 +408,8 @@ class Stimulation:
             scale_x=scale_x,
             scale_y=scale_y,
         )
-        self.draw_electrode(electrode)
+        for item in self.electrodes.values():
+            self.draw_electrode(item)
 
     def set_voltage(self, id, voltage):
         electrode = self.electrodes[id]

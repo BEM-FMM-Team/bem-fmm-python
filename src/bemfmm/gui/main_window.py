@@ -1733,8 +1733,6 @@ class MainWindow(QMainWindow):
         if shape_index < 0:
             ui.electrodeShape.addItem(electrode.shape["name"], electrode.shape)
             shape_index = ui.electrodeShape.count() - 1
-        else:
-            ui.electrodeShape.setItemData(shape_index, electrode.shape)
         ui.electrodeShape.setCurrentIndex(shape_index)
         ui.electrodeRadius.setEnabled("base_radius" not in electrode.shape)
         self.updating = False
@@ -1777,7 +1775,7 @@ class MainWindow(QMainWindow):
         shape = self.ui.electrodeShape.itemData(index)
         if shape == self.stim.electrodes[id].shape:
             return
-        self.begin_edit(f"electrode:{id}")
+        self.discrete_edit()
         self.stim.set_shape(id, shape)
         self.ui.electrodeRadius.setEnabled("base_radius" not in shape)
 
@@ -1801,7 +1799,6 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Electrode footprint", str(error))
             return
-        self.electrode_shapes[shape["name"]] = shape
         index = next(
             (
                 index

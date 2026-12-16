@@ -278,10 +278,7 @@ def solve(
     centers = np.array([e.center for e in electrodes], dtype=float)
     radii = np.array([e.effective_radius for e in electrodes], dtype=float)
     outlines = [e.outline for e in electrodes]
-    circular = [
-        e.shape["name"].casefold() == "circle" and np.isclose(e.scale_x, e.scale_y)
-        for e in electrodes
-    ]
+    circular = [e.is_circle for e in electrodes]
     voltages = np.array([e.voltage for e in electrodes], dtype=float)
 
     start = perf_counter()

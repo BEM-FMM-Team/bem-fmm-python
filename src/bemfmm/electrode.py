@@ -62,6 +62,12 @@ class Electrode:
         return base_radius * max(self.scale_x, self.scale_y)
 
     @property
+    def is_circle(self):
+        return self.shape["name"].casefold() == "circle" and np.isclose(
+            self.scale_x, self.scale_y
+        )
+
+    @property
     def outline(self):
         angle = np.deg2rad(self.rotation_deg)
         rotation = np.array(
