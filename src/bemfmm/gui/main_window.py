@@ -2878,8 +2878,8 @@ class MainWindow(QMainWindow):
         except (OSError, KeyError, ValueError) as error:
             self.statusBar().showMessage(f"Could not read {path}: {error}", 5000)
             return None
-        # slices of an older run in the same folder
-        if data["created"] != self.result.info.get("created", ""):
+        # slices of an older run in the same folder, or of a run without planes
+        if data["created"] != self.result.info.get("created", "") or not data["slices"]:
             return None
         return data
 

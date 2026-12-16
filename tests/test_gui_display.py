@@ -26,6 +26,7 @@ from bemfmm.gui.incident_worker import (
 )
 from bemfmm.gui.main_window import MainWindow
 from bemfmm.gui.settings import Settings
+from bemfmm.plot.slice import save_slices
 
 
 @pytest.fixture(scope="module")
@@ -86,6 +87,16 @@ def test_selected_result_values_is_empty_when_none_checked():
             raise AssertionError("no tissues were selected")
 
     assert selected_result_values(Result(), "E", []) is None
+
+
+def test_slices_of_a_run_without_planes_count_as_none(tmp_path):
+    # a run with no planes and slices on writes a slices file with none in it
+    save_slices(tmp_path / "slices.npz", [], [], ["skin"], "stamp")
+    window = SimpleNamespace(
+        result_dir=tmp_path, result=SimpleNamespace(info={"created": "stamp"})
+    )
+
+    assert MainWindow.read_slices(window) is None
 
 
 def test_incident_preview_matches_solver_rhs_for_multiple_coils(sphere, tmp_path):
