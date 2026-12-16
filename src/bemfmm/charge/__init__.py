@@ -1,3 +1,4 @@
+from .coil_incident_field import coil_incident_field
 from .electrode_current import electrode_current
 from .inc_field_electric import inc_field_electric
 from .inc_field_electric_constant import inc_field_electric_constant

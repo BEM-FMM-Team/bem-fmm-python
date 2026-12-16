@@ -1,3 +1,4 @@
+import sys
 import time
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -109,14 +110,14 @@ def test_incident_preview_matches_solver_rhs_for_multiple_coils(sphere, tmp_path
 
 
 def test_incident_field_sums_vectors_before_taking_magnitude(monkeypatch):
-    from bemfmm.solvers import tms
+    module = sys.modules["bemfmm.charge.coil_incident_field"]
 
     fields = {
         1: np.array([[3.0, 0, 0], [0, 3.0, 0], [0, 0, 3.0]]),
         2: np.array([[-3.0, 0, 0], [0, -3.0, 0], [0, 0, -3.0]]),
     }
     monkeypatch.setattr(
-        tms, "inc_field_electric", lambda coil, P, dIdt, prec: fields[coil.dIdt]
+        module, "inc_field_electric", lambda coil, P, dIdt, prec: fields[coil.dIdt]
     )
     coils = [SimpleNamespace(dIdt=1), SimpleNamespace(dIdt=2)]
     values = incident_field(np.eye(3), np.array([[0, 1, 2]]), coils)

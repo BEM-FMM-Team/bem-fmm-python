@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from bemfmm.solvers.tms import coil_incident_field
+from bemfmm.charge import coil_incident_field
 
 COIL_ARRAYS = ("Pwire", "Ewire", "Swire", "dIdt")
 

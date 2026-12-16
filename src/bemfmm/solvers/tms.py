@@ -4,7 +4,7 @@ from time import perf_counter
 import numpy as np
 
 from bemfmm.charge import (
-    inc_field_electric,
+    coil_incident_field,
     surface_field_electric_subdiv,
     surface_field_lhs,
 )
@@ -39,15 +39,6 @@ def neighbor_ints(model: HeadModel, num_neighbors: int, gauss: int = 25):
         model.P, model.t, model.normals, model.center, model.area, ineighborE, gauss
     )
     return apply_contrast(EC, ineighborE, model.contrast)
-
-
-def coil_incident_field(P, t, coils):
-    """Sum the coil fields averaged at the vertices of each facet."""
-    Einc = np.zeros((len(t), 3))
-    for coil in coils:
-        EincP = inc_field_electric(coil, P, coil.dIdt, prec=1e-1)
-        Einc += 1 / 3 * (EincP[t[:, 0], :] + EincP[t[:, 1], :] + EincP[t[:, 2], :])
-    return Einc
 
 
 def coil_rhs(model: HeadModel, coils):
