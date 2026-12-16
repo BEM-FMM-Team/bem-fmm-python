@@ -145,8 +145,8 @@ triangle's vertices, as in the TMS solver. This is the coil field alone, not the
 field after the head's response. A displayed solution takes precedence over
 the preview. **Colormap** changes its colors without recalculating the field;
 the color range uses the 0.5th to 99.5th percentiles over the visible surfaces.
-Small differences from the solver's incident field can occur because the FMM
-approximation depends on the set of vertices evaluated.
+The field is computed once for the whole model, so it matches the solver's
+incident field, and showing or hiding tissues does not recalculate it.
 
 **Selected coil**
 

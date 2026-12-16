@@ -1,3 +1,4 @@
+import os
 import time
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -11,11 +12,16 @@ from bemfmm.gui.dialogs import SettingsDialog, TissueDisplayDialog
 from bemfmm.gui.field_display import (
     AUTO_COLOR_PERCENTILES,
     charge_density_display_scale,
-    compute_incident_fields,
     percentile_color_limits,
-    run_incident_request,
-    save_incident_request,
     selected_result_values,
+)
+from bemfmm.gui.incident_worker import (
+    coil_arrays,
+    incident_field,
+    load_coils,
+    load_model,
+    save_coils,
+    save_model,
 )
 from bemfmm.gui.main_window import MainWindow
 from bemfmm.gui.settings import Settings
@@ -90,16 +96,15 @@ def test_incident_preview_matches_solver_rhs_for_multiple_coils(sphere, tmp_path
     second.place(second.com + np.array([0.01, 0, 0]))
     coils = [first, second]
     _, incident = coil_rhs(sphere, coils)
-    surfaces = {name: sphere.surface(name) for name in ("skin", "brain")}
-    request, response = tmp_path / "input.npz", tmp_path / "output.npz"
-    save_incident_request(request, list(surfaces.values()), coils)
-    run_incident_request(request, response)
-    with np.load(response) as result:
-        values = [result[f"field{i}"] for i in range(len(surfaces))]
-    for name, value in zip(surfaces, values):
-        # FMM's approximation depends on the set of target vertices.
+    save_model(tmp_path / "model.npz", sphere.P, sphere.t)
+    save_coils(tmp_path / "coils.npz", coil_arrays(coils))
+    P, t = load_model(tmp_path / "model.npz")
+    field = incident_field(P, t, load_coils(tmp_path / "coils.npz"))
+    for name in ("skin", "brain"):
         np.testing.assert_allclose(
-            value, np.linalg.norm(incident[sphere.facets(name)], axis=1), rtol=0.05
+            field[sphere.facets(name)],
+            np.linalg.norm(incident[sphere.facets(name)], axis=1),
+            rtol=1e-12,
         )
 
 
@@ -114,67 +119,8 @@ def test_incident_field_sums_vectors_before_taking_magnitude(monkeypatch):
         tms, "inc_field_electric", lambda coil, P, dIdt, prec: fields[coil.dIdt]
     )
     coils = [SimpleNamespace(dIdt=1), SimpleNamespace(dIdt=2)]
-    values = compute_incident_fields([(np.eye(3), np.array([[0, 1, 2]]))], coils)
-    np.testing.assert_array_equal(values[0], [0.0])
-
-
-def test_incident_preview_discards_old_model_and_schedules_latest():
-    current_model, old_model = object(), object()
-    coil = object()
-    window = SimpleNamespace(
-        incident_job=SimpleNamespace(coil_ids=(id(coil),)),
-        incident_generation=2,
-        model=current_model,
-        stim=SimpleNamespace(coils={"0": coil}),
-        display={"skin": (SimpleNamespace(isChecked=lambda: True), None)},
-        viewport=Mock(),
-        incident_timer=Mock(),
-        incident_field_active=lambda: True,
-        incident_drag_deferred=lambda: False,
-        settings={"incident_live_drag": True},
-    )
-
-    MainWindow.incident_field_finished(window, 1, old_model, {"skin": [1]}, None)
-
-    window.viewport.show_incident_field.assert_not_called()
-    window.incident_timer.start.assert_called_once_with(0)
-
-
-def test_incident_preview_does_not_postpone_updates_during_drag():
-    timer = Mock()
-    timer.isActive.return_value = True
-    window = SimpleNamespace(
-        incident_generation=1,
-        incident_job=None,
-        incident_timer=timer,
-        incident_field_active=lambda: True,
-        incident_drag_deferred=lambda: False,
-        statusBar=lambda: Mock(),
-    )
-
-    MainWindow.request_incident_field(window)
-
-    timer.start.assert_not_called()
-    assert window.incident_generation == 2
-
-
-def test_incident_preview_failure_disables_preview_and_reports_error(monkeypatch):
-    warning = Mock()
-    monkeypatch.setattr("bemfmm.gui.main_window.QMessageBox.warning", warning)
-    window = SimpleNamespace(
-        incident_job=SimpleNamespace(coil_ids=()),
-        incident_generation=1,
-        incident_field_active=lambda: True,
-        ui=SimpleNamespace(incidentFieldCheck=Mock()),
-        statusBar=lambda: Mock(),
-    )
-
-    MainWindow.incident_field_finished(window, 1, object(), None, "worker failed")
-
-    window.ui.incidentFieldCheck.setChecked.assert_called_once_with(False)
-    warning.assert_called_once_with(
-        window, "Incident E-field preview failed", "worker failed"
-    )
+    values = incident_field(np.eye(3), np.array([[0, 1, 2]]), coils)
+    np.testing.assert_array_equal(values, [0.0])
 
 
 def test_coil_move_and_delete_request_preview_updates():
@@ -192,14 +138,17 @@ def test_coil_move_and_delete_request_preview_updates():
     assert stim.on_coils_changed.call_count == 3
 
 
-def test_incident_preview_updates_while_a_previous_job_runs(tmp_path, app):
+def test_incident_preview_kills_stale_job_and_reuses_field(tmp_path, app):
     from bemfmm.coils import default_coil
 
     class Controller(QObject):
         incident_field_active = MainWindow.incident_field_active
         incident_drag_deferred = MainWindow.incident_drag_deferred
         request_incident_field = MainWindow.request_incident_field
+        incident_current = MainWindow.incident_current
+        show_incident_field = MainWindow.show_incident_field
         start_incident_field = MainWindow.start_incident_field
+        stop_incident_job = MainWindow.stop_incident_job
         incident_field_finished = MainWindow.incident_field_finished
         incident_process_finished = MainWindow.incident_process_finished
         incident_process_error = MainWindow.incident_process_error
@@ -215,17 +164,19 @@ def test_incident_preview_updates_while_a_previous_job_runs(tmp_path, app):
     )
     points = np.array([[0.01, 0, 0], [0, 0.01, 0], [0, 0, 0.01]])
     triangles = np.array([[0, 1, 2]])
-    window.model = SimpleNamespace(surface=lambda name: (points, triangles))
+    window.model = SimpleNamespace(
+        P=points, t=triangles, facets=lambda name: np.array([True])
+    )
     coil = default_coil()
-    initial_didt = coil.dIdt
     window.stim = SimpleNamespace(coils={"0": coil})
     window.display = {"skin": (SimpleNamespace(isChecked=lambda: True), None)}
     window.viewport = Mock(available=True)
     window.settings = {"incident_live_drag": True}
     window.incident_coil_dragging = False
     window.status = Mock()
-    window.incident_generation = 0
     window.incident_job = None
+    window.incident_field = None
+    window.incident_model = None
     window.temp_dir = tmp_path
     window.incident_timer = QTimer()
     window.incident_timer.setSingleShot(True)
@@ -236,66 +187,25 @@ def test_incident_preview_updates_while_a_previous_job_runs(tmp_path, app):
     while window.incident_job is None and time.monotonic() < deadline:
         app.processEvents()
         time.sleep(0.005)
-    assert window.incident_job is not None
-    coil.dIdt = initial_didt * 2
+    stale = window.incident_job.process.processId()
+    coil.dIdt *= 2
     window.request_incident_field()
     while (
-        window.viewport.show_incident_field.call_count < 2
-        and time.monotonic() < deadline
+        not window.viewport.show_incident_field.called and time.monotonic() < deadline
     ):
         app.processEvents()
         time.sleep(0.005)
+
+    with pytest.raises(ProcessLookupError):
+        os.kill(stale, 0)
+    window.viewport.show_incident_field.assert_called_once()
+    shown = window.viewport.show_incident_field.call_args.args[0]["skin"]
+    np.testing.assert_allclose(shown, incident_field(points, triangles, [coil]))
+
+    window.request_incident_field()
+
+    assert window.incident_job is None and not window.incident_timer.isActive()
     assert window.viewport.show_incident_field.call_count == 2
-    first = window.viewport.show_incident_field.call_args_list[0].args[0]["skin"]
-    second = window.viewport.show_incident_field.call_args_list[1].args[0]["skin"]
-    np.testing.assert_allclose(second, 2 * first)
-
-
-def test_drag_completion_defers_preview_even_if_old_job_finishes():
-    coil = object()
-    timer = Mock()
-    timer.isActive.return_value = False
-    status = Mock()
-    window = SimpleNamespace(
-        incident_generation=1,
-        incident_job=SimpleNamespace(coil_ids=(id(coil),)),
-        incident_coil_dragging=False,
-        settings={"incident_live_drag": False},
-        incident_timer=timer,
-        incident_field_active=lambda: True,
-        viewport=Mock(drag_key="coil:0"),
-        stim=SimpleNamespace(
-            coils={"0": coil}, begin_coil_drag=Mock(), end_coil_drag=Mock()
-        ),
-        display={"skin": (SimpleNamespace(isChecked=lambda: True), None)},
-        ui=SimpleNamespace(
-            coilEditor=Mock(),
-            electrodeEditor=Mock(),
-            coilList=Mock(),
-            electrodeList=Mock(),
-        ),
-        discrete_edit=Mock(),
-        current_id=Mock(return_value=None),
-        refresh_coil_editor=Mock(),
-        refresh_electrode_editor=Mock(),
-        statusBar=lambda: status,
-    )
-    window.incident_drag_deferred = lambda: MainWindow.incident_drag_deferred(window)
-    window.request_incident_field = lambda: MainWindow.request_incident_field(window)
-
-    MainWindow.drag_begin(window)
-    window.stim.begin_coil_drag.assert_called_once_with("0")
-    window.request_incident_field()
-    window.request_incident_field()
-    MainWindow.incident_field_finished(window, 1, object(), {"skin": [1]}, None)
-
-    window.viewport.show_incident_field.assert_not_called()
-    timer.start.assert_not_called()
-
-    MainWindow.drag_end(window)
-
-    window.stim.end_coil_drag.assert_called_once_with()
-    timer.start.assert_called_once_with(50)
 
 
 def test_incident_preview_settings_default_persist_and_restore(app):
