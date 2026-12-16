@@ -2474,7 +2474,7 @@ class MainWindow(QMainWindow):
         for name, (label, unit) in FIELD_LABELS.items():
             if name in result.fields:
                 if name == "c":
-                    _, unit = charge_density_display_scale(result.fields[name] * eps0)
+                    _, unit = self.charge_display_scale()
                 ui.resultField.addItem(f"{label} ({unit})", name)
         ui.resultTissues.clear()
         self.result_tissue_controls = {}
@@ -2515,7 +2515,9 @@ class MainWindow(QMainWindow):
             slider.valueChanged.connect(
                 lambda value, label=opacity_label: label.setText(f"{value}%")
             )
-            slider.valueChanged.connect(self.update_result_view)
+            slider.valueChanged.connect(
+                lambda value, name=tissue: self.result_opacity_changed(name, value)
+            )
         self.updating = False
 
         electrodes = info.get("electrodes", [])
@@ -2624,9 +2626,12 @@ class MainWindow(QMainWindow):
         unit = FIELD_LABELS[name][1]
         if name == "c":
             # c is normalized by eps0; display the physical charge density.
-            scale, unit = charge_density_display_scale(self.result.fields[name] * eps0)
+            scale, unit = self.charge_display_scale()
             values = values * eps0 * scale
         return name, values, unit
+
+    def charge_display_scale(self):
+        return charge_density_display_scale(self.result.fields["c"] * eps0)
 
     def selected_result_tissues(self):
         return [
@@ -2635,13 +2640,15 @@ class MainWindow(QMainWindow):
             if checkbox.isChecked()
         ]
 
+    def result_opacity_changed(self, tissue, value):
+        # the field meshes follow the order of the checked tissues
+        tissues = self.selected_result_tissues()
+        if self.field_drawn and tissue in tissues:
+            self.viewport.set_field_alpha(tissues.index(tissue), value / 100)
+
     def result_tissue_toggled(self, tissue, checked):
         if checked:
             self.result_tissue = tissue
-        else:
-            tissues = self.selected_result_tissues()
-            if tissues and self.result_tissue == tissue:
-                self.result_tissue = tissues[0]
         self.result_selection_changed()
 
     def result_selection_changed(self):
@@ -2709,9 +2716,7 @@ class MainWindow(QMainWindow):
         field_data = []
         scale = 1.0
         if name == "c":
-            scale = (
-                eps0 * charge_density_display_scale(self.result.fields[name] * eps0)[0]
-            )
+            scale = eps0 * self.charge_display_scale()[0]
         for tissue in tissues:
             tissue_values = self.result.on(name, tissue)
             if name == "c":

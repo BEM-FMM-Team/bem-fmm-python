@@ -662,6 +662,10 @@ class Viewport:
         self.plt.add(self.scalar_bar)
         self.render()
 
+    def set_field_alpha(self, index, alpha):
+        self.field[index].alpha(alpha)
+        self.render()
+
     def clear_field(self):
         if self.field is not None:
             for mesh in self.field:
