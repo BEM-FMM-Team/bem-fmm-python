@@ -7,14 +7,14 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from bemfmm import softgl
-from bemfmm.lib import get_asset_path
 
 
 def run(tissue_index=None, setup=None, no_3d=False, mode=None, project=None):
-    # before anything imports vtk, bemfmm.project does too
+    # before anything imports vtk, bemfmm.project and bemfmm.lib do too
     if not no_3d:
         no_3d = not softgl.setup()
 
+    from bemfmm.lib import get_asset_path
     from bemfmm.project import Project
 
     if project is not None:
