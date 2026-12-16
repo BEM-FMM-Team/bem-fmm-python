@@ -1,3 +1,4 @@
+import signal
 import sys
 import time
 from types import SimpleNamespace
@@ -6,7 +7,7 @@ from unittest.mock import Mock
 import numpy as np
 import psutil
 import pytest
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, QProcess, QTimer
 from PySide6.QtWidgets import QApplication, QDialogButtonBox, QGridLayout, QWidget
 
 from bemfmm.cli import progress_printer
@@ -27,7 +28,7 @@ from bemfmm.gui.incident_worker import (
 )
 from bemfmm.gui.main_window import MainWindow
 from bemfmm.gui.settings import Settings
-from bemfmm.gui.solve_runner import SolveRunner
+from bemfmm.gui.solve_runner import SolveRunner, crash_text
 from bemfmm.plot.slice import save_slices
 
 
@@ -415,3 +416,17 @@ def test_viewport_toggles_triangle_edges():
     viewport.set_triangle_edges(False)
 
     assert not prop.GetEdgeVisibility()
+
+
+def test_runner_names_the_signal_that_killed_the_solver():
+    runner = SolveRunner()
+    runner.process = SimpleNamespace(deleteLater=lambda: None)
+    runner.run_dir = "run"
+    lines, results = [], []
+    runner.output.connect(lines.append)
+    runner.finished.connect(lambda *result: results.append(result))
+    runner.on_finished(int(signal.SIGSEGV), QProcess.CrashExit)
+
+    assert lines == ["The solver process crashed (SIGSEGV)"]
+    assert results == [(False, "run")]
+    assert crash_text(0xC0000005) == "code 0xc0000005"

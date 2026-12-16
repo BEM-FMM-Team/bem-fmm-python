@@ -1,3 +1,4 @@
+import signal
 import sys
 from pathlib import Path
 
@@ -22,6 +23,14 @@ def parse_progress(line):
         return stage, int(done), int(total), float(rest[0]) if rest else None
     except ValueError:
         return None
+
+
+def crash_text(code):
+    # QProcess gives the signal number on unix and the exception code on windows
+    try:
+        return signal.Signals(code).name
+    except ValueError:
+        return f"code {code:#x}"
 
 
 class SolveRunner(QObject):
@@ -57,6 +66,8 @@ class SolveRunner(QObject):
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONUNBUFFERED", "1")
         env.insert("MPLBACKEND", "Agg")
+        # a crash in a native library prints where python was
+        env.insert("PYTHONFAULTHANDLER", "1")
 
         self.process = QProcess(self)
         self.process.setProcessEnvironment(env)
@@ -103,6 +114,8 @@ class SolveRunner(QObject):
             self.output.emit(self.buffer)
             self.buffer = ""
         ok = status == QProcess.NormalExit and code == 0 and not self.cancelled
+        if status == QProcess.CrashExit and not self.cancelled:
+            self.output.emit(f"The solver process crashed ({crash_text(code)})")
         self.process.deleteLater()
         self.process = None
         self.finished.emit(ok, str(self.run_dir))
