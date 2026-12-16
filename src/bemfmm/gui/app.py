@@ -3,9 +3,11 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QTimer
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from bemfmm import softgl
+from bemfmm.lib import get_asset_path
 
 
 def run(tissue_index=None, setup=None, no_3d=False, mode=None, project=None):
@@ -24,6 +26,7 @@ def run(tissue_index=None, setup=None, no_3d=False, mode=None, project=None):
 
     if not no_3d:
         prefer_x11()
+    windows_app_id()
     app = QApplication.instance() or QApplication(sys.argv)
     platform = app.platformName()
     if not no_3d and sys.platform.startswith("linux") and platform != "xcb":
@@ -38,6 +41,7 @@ def run(tissue_index=None, setup=None, no_3d=False, mode=None, project=None):
         no_3d = True
     app.setApplicationName("BEM-FMM")
     app.setOrganizationName("BEM-FMM Team")
+    app.setWindowIcon(QIcon(str(get_asset_path("icon.png"))))
     app.setStyle("Fusion")
 
     from .main_window import MainWindow
@@ -65,6 +69,15 @@ def prefer_x11():
         return
     if os.environ.get("QT_QPA_PLATFORM", "wayland").startswith("wayland"):
         os.environ["QT_QPA_PLATFORM"] = "xcb;wayland"
+
+
+def windows_app_id() -> None:
+    # without an app id of its own windows shows the taskbar button with
+    # python's icon instead of the window icon
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BEM-FMM")
 
 
 def ask_project():

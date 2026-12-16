@@ -22,5 +22,6 @@ Readme File
 ===========
 
 .. mdinclude:: ../../README.md
+   :start-line: 2
 
 .. include:: ./modules.rst

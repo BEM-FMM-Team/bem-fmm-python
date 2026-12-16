@@ -1,3 +1,5 @@
+<p align="center"><img src="src/bemfmm/assets/icon.png" alt="BEM-FMM" width="128"></p>
+
 # BEM-FMM-Python
 
 Charge based boundary element fast multipole method for modeling TMS and TES
