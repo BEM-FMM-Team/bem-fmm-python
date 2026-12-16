@@ -268,7 +268,10 @@ Output:
   unless the project is read only
 - **Also export** writes the ticked quantities as ``mat``, ``npz``, ``csv`` or
   ``pkl`` files next to the result
-- **Compute E-field slices** also computes the slices after the solve
+- **Compute E-field slices** computes the slices once the solve is done. The
+  result shows first, and the Slices view and the Solve tab say the slices are
+  computing until they are in. **Cancel** stops them and keeps the result.
+  Without slice planes in the setup no slices are computed
 
 The solver runs in a separate process, so the window stays responsive and a
 crash in the solver cannot close it. **Cancel** stops the run.
@@ -403,8 +406,8 @@ Edit > Settings (Ctrl+,):
 - **Output folder**: where runs on read only projects go, ``__output__`` in
   the working folder when empty.
 - **Compute E-field slices after each run**: the default for the checkbox in
-  the Solve tab. The slices add from a few seconds (sphere) to about a minute
-  (full head) to a run.
+  the Solve tab. The slices take from a few seconds (sphere) to about a minute
+  (full head) after the result shows.
 
 Remote desktops
 ---------------

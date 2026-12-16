@@ -1,6 +1,7 @@
 import shutil
 import sys
 import tempfile
+import zipfile
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -223,6 +224,7 @@ class MainWindow(QMainWindow):
         self.display = {}
         self.tissue_display_dialog = None
         self.run_started = datetime.now()
+        self.solve_stage = ("", 1, 0)  # stage text and bar a slices job puts back
         self.solver_settings = {m: p["Default"] for m, p in SOLVER_PRESETS.items()}
         self.field_drawn = False
         self.incident_worker = None  # process that stays up between updates
@@ -2014,6 +2016,9 @@ class MainWindow(QMainWindow):
         self.updating = False
         self.refresh_plane_editor()
         self.update_slice_info()
+        if self.slices is None:
+            # the message says whether there are planes to compute
+            self.plots["slices"].refresh()
 
     def refresh_plane_editor(self):
         ui = self.ui
@@ -2361,8 +2366,6 @@ class MainWindow(QMainWindow):
         if kind == "tes":
             args += ["--num-neighbors-p", str(ui.numNeighborsP.value())]
             args += ["--skin", surface]
-        if ui.computeSlices.isChecked():
-            args += ["--slices"]
 
         self.start_run(args, run_dir)
 
@@ -2400,7 +2403,12 @@ class MainWindow(QMainWindow):
         ui = self.ui
         label = STAGES.get(stage, stage)
         if self.runner.job == "slices":
-            self.set_slice_info(f"Computing slices, {done} of {total} done")
+            text = f"Computing slices, {done} of {total} done"
+            ui.stageLabel.setText(text)
+            ui.progressBar.setRange(0, total)
+            ui.progressBar.setValue(done)
+            if self.slices_computing():
+                self.set_slice_info(text)
             return
         if total > 0:
             ui.progressBar.setRange(0, total)
@@ -2419,18 +2427,26 @@ class MainWindow(QMainWindow):
     def solve_finished(self, ok, run_dir):
         ui = self.ui
         self.set_running(False)
-        if self.runner.job == "slices":
-            self.slices_finished(ok)
-            return
         ui.cancelButton.setEnabled(False)
+        if self.runner.job == "slices":
+            text, maximum, value = self.solve_stage
+            ui.stageLabel.setText(text)
+            ui.progressBar.setRange(0, maximum)
+            ui.progressBar.setValue(value)
+            self.slices_finished(ok, run_dir)
+            return
         ui.progressBar.setRange(0, 1)
         ui.progressBar.setValue(1 if ok else 0)
         seconds = (datetime.now() - self.run_started).total_seconds()
 
         if ok:
             ui.stageLabel.setText(f"Finished in {seconds:.0f} s")
-            self.load_result(run_dir)
+            if not self.load_result(run_dir):
+                return
             ui.sideTabs.setCurrentWidget(ui.resultsTab)
+            # slices are slow, they run on their own after the result is shown
+            if ui.computeSlices.isChecked() and self.result.kind in MODE_NAMES:
+                self.slices_after_run()
         elif self.runner.cancelled:
             ui.stageLabel.setText("Cancelled")
         else:
@@ -2458,7 +2474,7 @@ class MainWindow(QMainWindow):
                 result = Result.load(path)
         except (OSError, ValueError, KeyError) as error:
             QMessageBox.warning(self, "Could not open the result", str(error))
-            return
+            return False
 
         ui = self.ui
         self.result = result
@@ -2585,6 +2601,7 @@ class MainWindow(QMainWindow):
             # set_mode finds this result already shown
             (ui.actionModeTMS if mode == "tms" else ui.actionModeTDCS).setChecked(True)
         self.request_incident_field()
+        return True
 
     def clear_result(self):
         # no result for this mode, the Results tab and views go back to empty
@@ -2813,7 +2830,17 @@ class MainWindow(QMainWindow):
             self.ui.sliceColormap.currentText(),
             self.slice_outside(),
             self.slice_scale(),
+            self.no_slices_message(),
         )
+
+    def no_slices_message(self):
+        if self.slices_computing():
+            return "Computing slices"
+        if self.result is None:
+            return "No result loaded"
+        if not self.stim.planes:
+            return "No slice planes, add one on the Planes tab"
+        return "No slices for this result, press Compute slices"
 
     def slice_scale(self):
         # how the slices are drawn: log or linear, and the range
@@ -2858,14 +2885,18 @@ class MainWindow(QMainWindow):
         return tms and self.ui.sliceOutside.isChecked()
 
     def fill_slice_planes(self):
-        # one entry per computed slice, then All
+        # one entry per computed slice, then All. the chosen plane stays if
+        # it is still there
         combo = self.ui.slicePlane
+        chosen = combo.currentText()
         combo.blockSignals(True)
         combo.clear()
+        combo.setPlaceholderText("Computing" if self.slices_computing() else "")
         if self.slices:
             combo.addItems([p.name() for p in self.slices["planes"]])
             combo.addItem("All")
-            combo.setCurrentIndex(combo.count() - 1)
+            index = combo.findText(chosen)
+            combo.setCurrentIndex(index if index >= 0 else combo.count() - 1)
         combo.blockSignals(False)
         self.set_slice_range()
 
@@ -2875,7 +2906,8 @@ class MainWindow(QMainWindow):
             return None
         try:
             data = load_slices(path)
-        except (OSError, KeyError, ValueError) as error:
+        except (OSError, KeyError, ValueError, EOFError, zipfile.BadZipFile) as error:
+            # a slices job cancelled while writing leaves a cut off file
             self.statusBar().showMessage(f"Could not read {path}: {error}", 5000)
             return None
         # slices of an older run in the same folder, or of a run without planes
@@ -2895,6 +2927,10 @@ class MainWindow(QMainWindow):
     def update_slice_info(self):
         if self.result is None:
             text = ""
+        elif self.slices_computing():
+            text = "Computing slices"
+        elif self.slices is None and not self.stim.planes:
+            text = "No slice planes, add one on the Planes tab"
         elif self.slices is None:
             text = "Not computed for this result"
         elif not same_planes(self.slices["planes"], self.stim.planes):
@@ -2914,18 +2950,58 @@ class MainWindow(QMainWindow):
         for plane in self.stim.planes:
             point = [1000 * v for v in plane.point]
             args += ["--plane", ",".join(repr(v) for v in (*plane.normal, *point))]
-        self.set_slice_info("Computing slices")
-        self.set_running(True)
-        self.runner.start(args, self.result_dir, job="slices")
+        self.start_slices(args)
 
-    def slices_finished(self, ok):
-        if ok and self.result is not None:
+    def slices_after_run(self):
+        # without --plane the job takes the planes from the run's setup
+        try:
+            planes = Scene.load(self.result_dir / "setup.json").planes
+        except (OSError, ValueError, KeyError) as error:
+            self.solve_output(f"No slices computed, could not read the setup: {error}")
+            return
+        if not planes:
+            self.solve_output("No slice planes in the setup, no slices computed")
+            return
+        self.start_slices(["slices", self.result_dir])
+
+    def start_slices(self, args):
+        ui = self.ui
+        self.set_running(True)
+        ui.cancelButton.setEnabled(True)
+        bar = ui.progressBar
+        self.solve_stage = (ui.stageLabel.text(), bar.maximum(), bar.value())
+        ui.stageLabel.setText("Computing slices")
+        bar.setRange(0, 0)
+        self.runner.start(args, self.result_dir, job="slices")
+        self.show_slices_state()
+
+    def slices_computing(self):
+        # a slices job for the result on screen
+        runner = self.runner
+        return (
+            runner.running
+            and runner.job == "slices"
+            and runner.run_dir == self.result_dir
+        )
+
+    def slices_finished(self, ok, run_dir):
+        # another result is shown, it reads its slices when it comes back
+        if Path(run_dir) != self.result_dir:
+            return
+        if ok:
             self.slices = self.read_slices()
-            self.fill_slice_planes()
-            self.update_slice_info()
-            self.plots["slices"].refresh()
-        else:
-            self.set_slice_info("Slices failed, the log is in the Solve tab")
+        self.show_slices_state()
+        if not ok:
+            self.set_slice_info(
+                "Slices cancelled"
+                if self.runner.cancelled
+                else "Slices failed, the log is in the Solve tab"
+            )
+
+    def show_slices_state(self):
+        self.fill_slice_planes()
+        self.update_slice_info()
+        self.plots["slices"].refresh()
 
     def export_fields(self):
         if self.result is None:

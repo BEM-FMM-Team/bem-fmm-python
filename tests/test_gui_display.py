@@ -99,6 +99,21 @@ def test_slices_of_a_run_without_planes_count_as_none(tmp_path):
     assert MainWindow.read_slices(window) is None
 
 
+@pytest.mark.parametrize("kept", [0, 0.5])
+def test_cut_off_slices_count_as_none(tmp_path, kept):
+    # a slices job cancelled while writing
+    path = save_slices(tmp_path / "slices.npz", [], [], ["skin"], "stamp")
+    data = path.read_bytes()
+    path.write_bytes(data[: int(len(data) * kept)])
+    window = SimpleNamespace(
+        result_dir=tmp_path,
+        result=SimpleNamespace(info={"created": "stamp"}),
+        statusBar=Mock,
+    )
+
+    assert MainWindow.read_slices(window) is None
+
+
 def test_incident_preview_matches_solver_rhs_for_multiple_coils(sphere, tmp_path):
     from bemfmm.coils import default_coil
     from bemfmm.solvers.tms import coil_rhs

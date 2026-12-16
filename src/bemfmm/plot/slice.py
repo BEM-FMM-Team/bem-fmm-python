@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -195,7 +196,13 @@ def save_slices(path, planes, slices, tissue_list, created="", tissue_colors=Non
         for name in SLICE_ARRAYS:
             arrays[f"s{i}_{name}"] = getattr(result, name)
         arrays[f"s{i}_range"] = np.array([result.th2, result.th1])
-    np.savez_compressed(path, **arrays)
+    # written next to the file then moved over it, so a job killed while
+    # writing leaves the old slices as they were
+    path = Path(path)
+    temporary = path.with_name(path.name + ".tmp")
+    with open(temporary, "wb") as file:
+        np.savez_compressed(file, **arrays)
+    temporary.replace(path)
     return path
 
 

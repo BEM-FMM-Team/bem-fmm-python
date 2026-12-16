@@ -167,10 +167,10 @@ def draw_currents(figure, electrodes):
     ax.set_ylabel("Current (mA)")
 
 
-def draw_slices(figure, data, index, color, cmap, outside, scale):
-    # the slice at index, or all of them when index is None
+def draw_slices(figure, data, index, color, cmap, outside, scale, empty):
+    # the slice at index, or all of them when index is None, else the empty text
     if data is None or not data["slices"]:
-        return draw_message(figure, "No slices for this result, press Compute slices")
+        return draw_message(figure, empty)
     slices = data["slices"]
     if index is not None:
         slices = [slices[index]]
