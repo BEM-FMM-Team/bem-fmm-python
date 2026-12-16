@@ -10,15 +10,16 @@ set "PYTHON=%VENV_DIR%\Scripts\python.exe"
 set "PY_VERSION=3.13"
 set "INDEX_URL=https://bem-fmm-team.github.io/simple-index/simple/"
 set "EXTRA_INDEX_URL=https://pypi.org/simple"
-set "VENV_CHECK=import filecmp, sys, bemfmm.cli; sys.exit(not filecmp.cmp(*sys.argv[1:], shallow=False))"
+set "VENV_CHECK=import filecmp, os, sys, bemfmm.cli; same_toml = filecmp.cmp(sys.argv[1], sys.argv[2], shallow=False); sys.exit(not (same_toml and os.path.samefile(os.path.dirname(bemfmm.cli.__file__), sys.argv[3])))"
 
 echo [bem-fmm-python]
 echo WORKDIR: %~dp0
 
-rem the venv is usable when it imports bemfmm and was installed from this
-rem pyproject.toml, a copy is kept in the venv after every install
+rem the venv is usable when it imports bemfmm from this folder and was
+rem installed from this pyproject.toml, a copy is kept in the venv after
+rem every install
 if exist "%PYTHON%" (
-    "%PYTHON%" -c "%VENV_CHECK%" "%~dp0pyproject.toml" "%VENV_DIR%\pyproject.toml" >nul 2>&1
+    "%PYTHON%" -c "%VENV_CHECK%" "%~dp0pyproject.toml" "%VENV_DIR%\pyproject.toml" "%~dp0src\bemfmm" >nul 2>&1
     if !errorlevel! equ 0 goto run_app
     echo -- .venv is out of date, rebuilding it --
 )

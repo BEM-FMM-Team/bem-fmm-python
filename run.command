@@ -12,7 +12,7 @@ PYTHON="$VENV_DIR/bin/python"
 PY_VERSION="3.13"
 INDEX_URL="https://bem-fmm-team.github.io/simple-index/simple/"
 EXTRA_INDEX_URL="https://pypi.org/simple"
-VENV_CHECK="import filecmp, sys, bemfmm.cli; sys.exit(not filecmp.cmp(*sys.argv[1:], shallow=False))"
+VENV_CHECK="import filecmp, os, sys, bemfmm.cli; same_toml = filecmp.cmp(sys.argv[1], sys.argv[2], shallow=False); sys.exit(not (same_toml and os.path.samefile(os.path.dirname(bemfmm.cli.__file__), sys.argv[3])))"
 
 fail() {
     echo
@@ -47,10 +47,10 @@ find_python() {
 }
 
 venv_is_current() {
-    # imports bemfmm and was installed from this pyproject.toml, a copy is
-    # kept in the venv after every install
+    # imports bemfmm from this folder and was installed from this
+    # pyproject.toml, a copy is kept in the venv after every install
     [ -x "$PYTHON" ] &&
-        "$PYTHON" -c "$VENV_CHECK" "$SCRIPT_DIR/pyproject.toml" "$VENV_DIR/pyproject.toml" 2>/dev/null
+        "$PYTHON" -c "$VENV_CHECK" "$SCRIPT_DIR/pyproject.toml" "$VENV_DIR/pyproject.toml" "$SCRIPT_DIR/src/bemfmm" 2>/dev/null
 }
 
 install_with_uv() {
