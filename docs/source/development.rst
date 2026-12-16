@@ -114,8 +114,10 @@ After editing a ``.ui`` file regenerate its module and format it::
 
 The solver never runs inside the gui process. The gui writes the setup into a
 new run folder and starts ``bemfmm tms`` or ``bemfmm tes`` with
-``--progress``, which prints lines like ``@progress solve 3 50`` for the
-progress bar. Anything the command line can do, the gui can do the same way.
+``--progress``, which prints lines like ``@progress solve 3 50 0.0123`` for
+the progress bar and the convergence plot: the stage, the steps done, the
+total and, while solving, the relative residual. Anything the command line can
+do, the gui can do the same way.
 
 Style
 -----

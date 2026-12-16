@@ -319,6 +319,7 @@ The tabs on the right:
 - **3D view**: the model, coils, electrodes and a quantity on a tissue.
   **Snapshot** in the toolbar (File > Save 3D view image) saves it as an image.
 - **Convergence**: relative residual per GMRES iteration, with the tolerance.
+  It fills in while the solver runs.
 - **Slices**: the total E-field on the slice planes with the tissue outlines,
   one plane or all of them. **Compute slices** computes them for the planes set
   in the Planes tab, when the run did not or after the planes were changed.

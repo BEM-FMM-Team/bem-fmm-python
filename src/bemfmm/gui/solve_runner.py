@@ -13,6 +13,17 @@ STAGES = {
 }
 
 
+def parse_progress(line):
+    # "@progress stage done total [residual]", None for any other line
+    if not line.startswith("@progress "):
+        return None
+    try:
+        _, stage, done, total, *rest = line.split()
+        return stage, int(done), int(total), float(rest[0]) if rest else None
+    except ValueError:
+        return None
+
+
 class SolveRunner(QObject):
     """
     Runs `bemfmm <args>` in a child process so the window stays responsive
@@ -21,6 +32,7 @@ class SolveRunner(QObject):
     """
 
     progress = Signal(str, int, int)
+    residual = Signal(int, float)
     output = Signal(str)
     finished = Signal(bool, str)
 
@@ -70,11 +82,14 @@ class SolveRunner(QObject):
         *lines, self.buffer = self.buffer.split("\n")
         for line in lines:
             line = line.rstrip("\r")
-            if line.startswith("@progress "):
-                _, stage, done, total = line.split()
-                self.progress.emit(stage, int(done), int(total))
-            else:
+            step = parse_progress(line)
+            if step is None:
                 self.output.emit(line)
+                continue
+            stage, done, total, residual = step
+            self.progress.emit(stage, done, total)
+            if residual is not None:
+                self.residual.emit(done, residual)
 
     def on_error(self, error):
         if error == QProcess.FailedToStart:

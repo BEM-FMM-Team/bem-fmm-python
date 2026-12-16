@@ -9,6 +9,7 @@ import pytest
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QApplication, QDialogButtonBox, QGridLayout, QWidget
 
+from bemfmm.cli import progress_printer
 from bemfmm.gui.dialogs import SettingsDialog, TissueDisplayDialog
 from bemfmm.gui.field_display import (
     AUTO_COLOR_PERCENTILES,
@@ -26,6 +27,7 @@ from bemfmm.gui.incident_worker import (
 )
 from bemfmm.gui.main_window import MainWindow
 from bemfmm.gui.settings import Settings
+from bemfmm.gui.solve_runner import SolveRunner
 from bemfmm.plot.slice import save_slices
 
 
@@ -112,6 +114,27 @@ def test_cut_off_slices_count_as_none(tmp_path, kept):
     )
 
     assert MainWindow.read_slices(window) is None
+
+
+def test_runner_reads_the_residual_the_cli_prints(capsys):
+    progress = progress_printer(True)
+    progress("solve", 0, 80)
+    print("@progress solve 1 80 not-a-number")
+    progress("solve", 3, 80, np.float64(1 / 3))
+    runner = SolveRunner()
+    runner.process = SimpleNamespace(
+        readAllStandardOutput=lambda: capsys.readouterr().out.encode()
+    )
+    steps, residuals = [], []
+    runner.progress.connect(lambda *step: steps.append(step))
+    runner.residual.connect(lambda *residual: residuals.append(residual))
+    lines = []
+    runner.output.connect(lines.append)
+    runner.read_output()
+
+    assert steps == [("solve", 0, 80), ("solve", 3, 80)]
+    assert residuals == [(3, 1 / 3)]
+    assert lines == ["@progress solve 1 80 not-a-number"]
 
 
 def test_incident_preview_matches_solver_rhs_for_multiple_coils(sphere, tmp_path):

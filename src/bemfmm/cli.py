@@ -79,8 +79,10 @@ def progress_printer(enabled):
     if not enabled:
         return None
 
-    def progress(stage, done, total):
-        print(f"@progress {stage} {done} {total}", flush=True)
+    def progress(stage, done, total, residual=None):
+        # float first, the repr of a numpy float is np.float64(...)
+        extra = "" if residual is None else f" {float(residual)!r}"
+        print(f"@progress {stage} {done} {total}{extra}", flush=True)
 
     return progress
 

@@ -7,13 +7,20 @@ from cbemfmm import neighbor_ints_En
 from scipy.sparse import csr_matrix
 from sklearn.neighbors import NearestNeighbors
 
-# progress(stage, done, total)
-Progress = Callable[[str, int, int], None]
+# progress(stage, done, total, residual), residual is the relative residual
+# after a solve iteration, else None
+Progress = Callable[[str, int, int, float | None], None]
 
 
-def report(progress: Progress | None, stage: str, done: int = 0, total: int = 0):
+def report(
+    progress: Progress | None,
+    stage: str,
+    done: int = 0,
+    total: int = 0,
+    residual: float | None = None,
+):
     if progress is not None:
-        progress(stage, done, total)
+        progress(stage, done, total, residual)
 
 
 def nearest_neighbors(center, num_neighbors):

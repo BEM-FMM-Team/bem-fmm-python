@@ -202,6 +202,9 @@ class MainWindow(QMainWindow):
         self.result_dir = None
         self.mode_results = {}  # result folder last shown in each mode
         self.slices = None
+        # residuals of the running solve, None when no solve runs
+        self.live_resvec = None
+        self.live_relres = None
 
         self.updating = False
         self.edit_session = None
@@ -259,6 +262,7 @@ class MainWindow(QMainWindow):
         self.runner = SolveRunner(self)
         self.runner.progress.connect(self.solve_progress)
         self.runner.output.connect(self.solve_output)
+        self.runner.residual.connect(self.solve_residual)
         self.runner.finished.connect(self.solve_finished)
 
         self.mode_label = QLabel()
@@ -2367,7 +2371,7 @@ class MainWindow(QMainWindow):
             args += ["--num-neighbors-p", str(ui.numNeighborsP.value())]
             args += ["--skin", surface]
 
-        self.start_run(args, run_dir)
+        self.start_run(args, run_dir, ui.relres.value())
 
     def run_sphere(self):
         if self.runner.running:
@@ -2381,8 +2385,11 @@ class MainWindow(QMainWindow):
             return
         self.start_run(["sphere", "--output-dir", run_dir, "--no-plot"], run_dir)
 
-    def start_run(self, args, run_dir):
+    def start_run(self, args, run_dir, relres=None):
         ui = self.ui
+        self.live_resvec = []
+        self.live_relres = relres
+        self.plots["convergence"].refresh()
         ui.logView.clear()
         self.set_running(True)
         ui.cancelButton.setEnabled(True)
@@ -2421,6 +2428,14 @@ class MainWindow(QMainWindow):
             ui.progressBar.setRange(0, 0)
         ui.stageLabel.setText(label)
 
+    def solve_residual(self, iteration, residual):
+        if self.live_resvec is None:
+            return  # no solve running
+        if not self.live_resvec:
+            self.ui.viewTabs.setCurrentWidget(self.ui.convergenceTab)
+        self.live_resvec.append(residual)
+        self.plots["convergence"].refresh()
+
     def solve_output(self, line):
         self.ui.logView.appendPlainText(line)
 
@@ -2437,6 +2452,8 @@ class MainWindow(QMainWindow):
             return
         ui.progressBar.setRange(0, 1)
         ui.progressBar.setValue(1 if ok else 0)
+        self.live_resvec = None
+        self.plots["convergence"].refresh()
         seconds = (datetime.now() - self.run_started).total_seconds()
 
         if ok:
@@ -2444,6 +2461,8 @@ class MainWindow(QMainWindow):
             if not self.load_result(run_dir):
                 return
             ui.sideTabs.setCurrentWidget(ui.resultsTab)
+            if self.viewport.available:
+                ui.viewTabs.setCurrentWidget(ui.sceneTab)
             # slices are slow, they run on their own after the result is shown
             if ui.computeSlices.isChecked() and self.result.kind in MODE_NAMES:
                 self.slices_after_run()
@@ -2812,7 +2831,15 @@ class MainWindow(QMainWindow):
 
     # result tabs
     def draw_convergence(self, figure):
-        plots.draw_convergence(figure, self.result)
+        if self.live_resvec == []:
+            plots.draw_message(figure, "Waiting for the first iteration")
+        elif self.live_resvec is not None:
+            plots.draw_convergence(figure, self.live_resvec, self.live_relres)
+        elif self.result is None:
+            plots.draw_message(figure, "No result loaded")
+        else:
+            relres = self.result.info.get("options", {}).get("relres")
+            plots.draw_convergence(figure, self.result.resvec, relres)
 
     def draw_currents(self, figure):
         electrodes = self.result.info.get("electrodes", []) if self.result else []

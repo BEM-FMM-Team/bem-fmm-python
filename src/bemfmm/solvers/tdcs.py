@@ -247,7 +247,7 @@ def charge_engine(
         relres,
         iter,
         x0=b,
-        callback=lambda j, r: report(progress, "solve", j, iter),
+        callback=lambda j, r: report(progress, "solve", j, iter, r),
     )
     check_solution(c, resvec)
 

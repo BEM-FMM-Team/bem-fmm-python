@@ -2,6 +2,7 @@ import numpy as np
 from matplotlib import rc_context
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
+from matplotlib.ticker import MaxNLocator
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -136,13 +137,12 @@ def draw_message(figure, text):
     figure.text(0.5, 0.5, text, ha="center", va="center", fontsize=11, alpha=0.7)
 
 
-def draw_convergence(figure, result):
-    if result is None:
-        return draw_message(figure, "No result loaded")
+def draw_convergence(figure, resvec, relres=None):
     ax = figure.add_subplot()
-    resvec = np.asarray(result.resvec)
+    resvec = np.asarray(resvec)
     ax.semilogy(np.arange(1, len(resvec) + 1), resvec, "-o", markersize=4)
-    relres = result.info.get("options", {}).get("relres")
+    # whole iterations, also while only one or two are in
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
     if relres:
         ax.axhline(relres, color="grey", linestyle="--", label="Tolerance")
         ax.legend()
