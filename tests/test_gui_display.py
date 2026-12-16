@@ -1,9 +1,9 @@
-import os
 import time
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import numpy as np
+import psutil
 import pytest
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QApplication, QDialogButtonBox, QGridLayout, QWidget
@@ -196,8 +196,7 @@ def test_incident_preview_kills_stale_job_and_reuses_field(tmp_path, app):
         app.processEvents()
         time.sleep(0.005)
 
-    with pytest.raises(ProcessLookupError):
-        os.kill(stale, 0)
+    assert not psutil.pid_exists(stale)
     window.viewport.show_incident_field.assert_called_once()
     shown = window.viewport.show_incident_field.call_args.args[0]["skin"]
     np.testing.assert_allclose(shown, incident_field(points, triangles, [coil]))
