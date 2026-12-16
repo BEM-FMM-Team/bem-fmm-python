@@ -5,6 +5,7 @@ methods, NullViewport keeps the gui usable where OpenGL is not available
 
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QLabel, QVBoxLayout
 
 from bemfmm.mesh.mesh_orientation import mesh_radial_alignment
@@ -142,11 +143,12 @@ class Viewport:
         self.plt.add_callback("LeftButtonPress", self._on_click)
         self.plt.show(interactive=False)
         self.reference_distance = self.plt.camera.GetDistance()
-        self.reference_parallel_scale = self.plt.camera.GetParallelScale()
         self.camera_readout = vtkTextActor()
         self.camera_readout.SetPosition(10, 10)
         self.camera_readout.GetTextProperty().SetFontSize(16)
-        self.camera_readout.GetTextProperty().SetColor(0.11, 0.13, 0.15)
+        self.camera_readout.GetTextProperty().SetColor(
+            QColor(self.text_color).getRgbF()[:3]
+        )
         self.camera_readout.SetVisibility(False)
         self.plt.renderer.AddViewProp(self.camera_readout)
         self.plt.camera.AddObserver("ModifiedEvent", self._update_camera_readout)
@@ -168,7 +170,7 @@ class Viewport:
         self.edge_color = VIEW_EDGE_COLORS[name]
         self.plt.background(top, bottom)
         self.camera_readout.GetTextProperty().SetColor(
-            *((0.11, 0.13, 0.15) if name == "light" else (0.85, 0.87, 0.88))
+            QColor(self.text_color).getRgbF()[:3]
         )
         if self.surfaces:
             self._set_axes()
@@ -686,10 +688,7 @@ class Viewport:
             azimuth = np.degrees(np.arctan2(sign * up[1], sign * up[0]))
         else:
             azimuth = np.degrees(np.arctan2(direction[1], direction[0]))
-        if camera.GetParallelProjection():
-            zoom = self.reference_parallel_scale / camera.GetParallelScale()
-        else:
-            zoom = self.reference_distance / camera.GetDistance()
+        zoom = self.reference_distance / camera.GetDistance()
         return azimuth, altitude, zoom
 
     def set_camera_settings(self, azimuth, altitude, zoom):
@@ -708,15 +707,8 @@ class Viewport:
             np.cos(altitude),
         )
         focal = np.asarray(camera.GetFocalPoint())
-        distance = (
-            camera.GetDistance()
-            if camera.GetParallelProjection()
-            else self.reference_distance / zoom
-        )
-        camera.SetPosition(*(focal + direction * distance))
+        camera.SetPosition(*(focal + direction * self.reference_distance / zoom))
         camera.SetViewUp(*up)
-        if camera.GetParallelProjection():
-            camera.SetParallelScale(self.reference_parallel_scale / zoom)
         self.plt.renderer.ResetCameraClippingRange()
         self.render()
 
@@ -748,7 +740,6 @@ class Viewport:
         camera.SetViewUp(0, 0, 1)
         self.plt.renderer.ResetCamera()
         self.reference_distance = camera.GetDistance()
-        self.reference_parallel_scale = camera.GetParallelScale()
         self._update_camera_readout()
         self.render()
 
