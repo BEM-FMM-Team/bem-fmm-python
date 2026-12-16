@@ -5,6 +5,8 @@ lowest facet index among ties, E0 and E1 sit on the poles where 8 skin facets
 are equally close. The solvers run without the cache
 """
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -26,8 +28,11 @@ from bemfmm.solvers.common import check_solution, nearest_neighbors
 
 RTOL = 1e-6
 
-# the references were made with 32 potential integrals, the default is higher
-TDCS_OPTIONS = tdcs.TDCSOptions(num_neighbors_p=32)
+# the references were made with these, not the defaults
+TMS_OPTIONS = tms.TMSOptions(num_neighbors=4, iter=20, relres=1e-4)
+TDCS_OPTIONS = tdcs.TDCSOptions(
+    num_neighbors=512, num_neighbors_p=32, iter=50, relres=1e-6
+)
 TDCS_FACETS = [807, 807, 465]
 TDCS_CURRENTS = [
     1.1083815356367741e-2,
@@ -39,7 +44,7 @@ UNIFORM_NORM_C = 493.7848575424039
 
 @pytest.mark.slow
 def test_tms_default_coil(sphere, tmp_path):
-    result = tms.solve(sphere, [default_coil()])
+    result = tms.solve(sphere, [default_coil()], TMS_OPTIONS)
     c, Emag, En = result.fields["c"], result.fields["Emag"], result.fields["En"]
 
     np.testing.assert_allclose(np.linalg.norm(c), 8597.781903372437, rtol=RTOL)
@@ -98,7 +103,7 @@ def test_tdcs_gauss(sphere):
         Electrode("E1", [0, 0, -0.042], 0.008, -1.0),
         Electrode("E2", [0.042, 0, 0], 0.006, 0.5),
     ]
-    options = tdcs.TDCSOptions(num_neighbors_p=32, gauss=7)
+    options = dataclasses.replace(TDCS_OPTIONS, gauss=7)
     result = tdcs.solve(sphere, electrodes, options)
     currents = np.array([e["current"] for e in result.info["electrodes"]])
 

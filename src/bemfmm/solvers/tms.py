@@ -27,8 +27,8 @@ from .common import (
 @dataclass
 class TMSOptions:
     num_neighbors: int = 4
-    iter: int = 20  # for best results, set to 50
-    relres: float = 1e-4  # for best results, set to 1e-6
+    iter: int = 40
+    relres: float = 1e-4
     weight: float = 0.5
     gauss: int = 25
 

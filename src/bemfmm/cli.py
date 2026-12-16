@@ -167,8 +167,8 @@ def tms(
     ),
     tissue_index: Optional[str] = None,
     num_neighbors: int = 4,
-    iter: int = 20,  # for best results, set to 50
-    relres: float = 1e-4,  # for best results, set to 1e-6
+    iter: int = 40,
+    relres: float = 1e-4,
     weight: float = 0.5,
     output_dir: Optional[str] = None,
     save_format: SaveFormat = "none",
@@ -237,10 +237,10 @@ def tes(
     skin: Optional[str] = typer.Option(
         None, help="Tissue the electrodes sit on, from the setup, project or skin"
     ),
-    num_neighbors: int = 4,
+    num_neighbors: int = 64,
     num_neighbors_p: int = 512,
-    iter: int = 50,
-    relres: float = 1e-6,
+    iter: int = 80,
+    relres: float = 1e-5,
     weight: float = 0.5,
     output_dir: Optional[str] = None,
     save_format: SaveFormat = "none",
