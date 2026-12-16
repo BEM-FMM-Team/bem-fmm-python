@@ -30,7 +30,8 @@ jobs:
       - name: Tests
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
-        run: pytest -q
+        # the solver tests take minutes each, scripts/turing.sbatch runs them
+        run: pytest -q -m "not slow"
 
       - name: OpenGL setup
         run: bemfmm opengl

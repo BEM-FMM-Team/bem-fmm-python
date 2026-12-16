@@ -1,9 +1,11 @@
 """
-Regression tests on the three layer sphere. The TMS reference numbers are of
+Regression tests on the four-layer sphere. The TMS reference numbers are of
 the charge after the low-pass filter. The tDCS ones come from the snap to the
 lowest facet index among ties, E0 and E1 sit on the poles where 8 skin facets
 are equally close. The solvers run without the cache
 """
+
+import dataclasses
 
 import numpy as np
 import pytest
@@ -26,25 +28,32 @@ from bemfmm.solvers.common import check_solution, nearest_neighbors
 
 RTOL = 1e-6
 
-# the references were made with 4 neighbor and 32 potential integrals, the
-# defaults are higher
-TDCS_OPTIONS = tdcs.TDCSOptions(num_neighbors=4, num_neighbors_p=32)
-TDCS_FACETS = [240, 240, 18]
-TDCS_CURRENTS = [5.835232033540465e-3, -8.143583089190842e-3, 2.315855148958199e-3]
-UNIFORM_NORM_C = 82.7741895073473
+# the references were made with these, not the defaults
+TMS_OPTIONS = tms.TMSOptions(num_neighbors=4, iter=20, relres=1e-4)
+TDCS_OPTIONS = tdcs.TDCSOptions(
+    num_neighbors=512, num_neighbors_p=32, iter=50, relres=1e-6
+)
+TDCS_FACETS = [807, 807, 465]
+TDCS_CURRENTS = [
+    1.1083815356367741e-2,
+    -1.4623928903979705e-2,
+    3.540049697076225e-3,
+]
+UNIFORM_NORM_C = 493.7848575424039
 
 
+@pytest.mark.slow
 def test_tms_default_coil(sphere, tmp_path):
-    result = tms.solve(sphere, [default_coil()])
+    result = tms.solve(sphere, [default_coil()], TMS_OPTIONS)
     c, Emag, En = result.fields["c"], result.fields["Emag"], result.fields["En"]
 
-    np.testing.assert_allclose(np.linalg.norm(c), 1542.9409781775328, rtol=RTOL)
-    np.testing.assert_allclose(Emag.max(), 25.703409366829035, rtol=RTOL)
+    np.testing.assert_allclose(np.linalg.norm(c), 8597.781903372437, rtol=RTOL)
+    np.testing.assert_allclose(Emag.max(), 24.403629649357367, rtol=RTOL)
     np.testing.assert_allclose(
-        Emag[sphere.facets("gm")].max(), 11.29558799625568, rtol=RTOL
+        Emag[sphere.facets("brain")].max(), 9.081840359815644, rtol=RTOL
     )
     np.testing.assert_allclose(
-        En[sphere.facets("gm")].sum(), 59.498905148077256, rtol=RTOL
+        En[sphere.facets("brain")].sum(), -103.82001594835106, rtol=RTOL
     )
     # nothing flows into the air
     assert np.all(result.fields["Jn"][sphere.facets("skin")] == 0)
@@ -56,6 +65,7 @@ def test_tms_default_coil(sphere, tmp_path):
     assert again.info["coils"][0]["type"] == "default"
 
 
+@pytest.mark.slow
 def test_tdcs_three_electrodes(sphere, monkeypatch):
     electrodes = [
         Electrode("E0", [0, 0, 0.042], 0.008, 1.0),
@@ -86,13 +96,14 @@ def test_tdcs_three_electrodes(sphere, monkeypatch):
     )
 
 
+@pytest.mark.slow
 def test_tdcs_gauss(sphere):
     electrodes = [
         Electrode("E0", [0, 0, 0.042], 0.008, 1.0),
         Electrode("E1", [0, 0, -0.042], 0.008, -1.0),
         Electrode("E2", [0.042, 0, 0], 0.006, 0.5),
     ]
-    options = tdcs.TDCSOptions(num_neighbors=4, num_neighbors_p=32, gauss=7)
+    options = dataclasses.replace(TDCS_OPTIONS, gauss=7)
     result = tdcs.solve(sphere, electrodes, options)
     currents = np.array([e["current"] for e in result.info["electrodes"]])
 
@@ -101,6 +112,7 @@ def test_tdcs_gauss(sphere):
     assert np.abs(currents / TDCS_CURRENTS - 1).max() > 1e-5
 
 
+@pytest.mark.slow
 def test_tdcs_symmetric_pair(sphere):
     electrodes = [
         Electrode("A", [0, 0, 0.042], 0.008, 1.0),
@@ -112,6 +124,7 @@ def test_tdcs_symmetric_pair(sphere):
     np.testing.assert_allclose(result.info["power"], 2 * a, rtol=1e-6)
 
 
+@pytest.mark.slow
 def test_potential_integrals_by_source_facet(sphere):
     # the rows picked out of the integrals over the neighbors of every facet
     rows = np.array([5, 3000, 7000, 13000])
@@ -153,6 +166,7 @@ def test_subdivided_field_is_the_direct_sum(sphere):
     )
 
 
+@pytest.mark.slow
 def test_uniform_field_is_shielded(sphere):
     # no current leaves into air, so the total field inside must vanish
     result = uniform.solve(sphere)

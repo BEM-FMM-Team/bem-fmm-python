@@ -79,7 +79,7 @@ older run with File > Open result.
 Trying things on the sphere
 ---------------------------
 
-The three layer sphere solves in seconds and is the quickest way to try
-settings. Pick Three layer sphere when the program asks for a project, or::
+The four-layer sphere is a reference model for trying settings. Pick Four
+layer sphere when the program asks for a project, or::
 
     bemfmm gui --project src/bemfmm/assets/sphere_3L

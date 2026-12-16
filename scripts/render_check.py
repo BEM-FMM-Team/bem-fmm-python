@@ -23,7 +23,7 @@ def main(out):
 
     from bemfmm.lib import get_asset_path
 
-    mesh = vedo.Mesh(str(get_asset_path("sphere_3L/gm.stl")))
+    mesh = vedo.Mesh(str(get_asset_path("sphere_3L/brain.stl")))
     # x of each facet center, the default camera looks down z so the left
     # ends up purple and the right yellow
     mesh.celldata["x"] = mesh.cell_centers().coordinates[:, 0]

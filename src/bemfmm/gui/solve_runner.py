@@ -1,3 +1,4 @@
+import signal
 import sys
 from pathlib import Path
 
@@ -13,6 +14,25 @@ STAGES = {
 }
 
 
+def parse_progress(line):
+    # "@progress stage done total [residual]", None for any other line
+    if not line.startswith("@progress "):
+        return None
+    try:
+        _, stage, done, total, *rest = line.split()
+        return stage, int(done), int(total), float(rest[0]) if rest else None
+    except ValueError:
+        return None
+
+
+def crash_text(code):
+    # QProcess gives the signal number on unix and the exception code on windows
+    try:
+        return signal.Signals(code).name
+    except ValueError:
+        return f"code {code:#x}"
+
+
 class SolveRunner(QObject):
     """
     Runs `bemfmm <args>` in a child process so the window stays responsive
@@ -21,6 +41,7 @@ class SolveRunner(QObject):
     """
 
     progress = Signal(str, int, int)
+    residual = Signal(int, float)
     output = Signal(str)
     finished = Signal(bool, str)
 
@@ -45,6 +66,8 @@ class SolveRunner(QObject):
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONUNBUFFERED", "1")
         env.insert("MPLBACKEND", "Agg")
+        # a crash in a native library prints where python was
+        env.insert("PYTHONFAULTHANDLER", "1")
 
         self.process = QProcess(self)
         self.process.setProcessEnvironment(env)
@@ -70,11 +93,14 @@ class SolveRunner(QObject):
         *lines, self.buffer = self.buffer.split("\n")
         for line in lines:
             line = line.rstrip("\r")
-            if line.startswith("@progress "):
-                _, stage, done, total = line.split()
-                self.progress.emit(stage, int(done), int(total))
-            else:
+            step = parse_progress(line)
+            if step is None:
                 self.output.emit(line)
+                continue
+            stage, done, total, residual = step
+            self.progress.emit(stage, done, total)
+            if residual is not None:
+                self.residual.emit(done, residual)
 
     def on_error(self, error):
         if error == QProcess.FailedToStart:
@@ -88,6 +114,8 @@ class SolveRunner(QObject):
             self.output.emit(self.buffer)
             self.buffer = ""
         ok = status == QProcess.NormalExit and code == 0 and not self.cancelled
+        if status == QProcess.CrashExit and not self.cancelled:
+            self.output.emit(f"The solver process crashed ({crash_text(code)})")
         self.process.deleteLater()
         self.process = None
         self.finished.emit(ok, str(self.run_dir))

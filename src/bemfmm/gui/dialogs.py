@@ -2,14 +2,22 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
     QFileDialog,
+    QFormLayout,
+    QGridLayout,
+    QLabel,
     QListWidgetItem,
     QMessageBox,
+    QScrollArea,
+    QSlider,
     QSpinBox,
+    QVBoxLayout,
+    QWidget,
 )
 
 from bemfmm.coils import CHOICES, COIL_LABELS, COIL_PARAMS, param_info
@@ -24,6 +32,97 @@ from .ui_project_dialog import Ui_ProjectDialog
 from .ui_settings_dialog import Ui_SettingsDialog
 
 MESH_FILTER = "Surface mesh (*.stl *.obj *.ply *.vtk);;All Files (*)"
+
+
+class TissueDisplayDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Tissue display")
+        self.setModal(False)
+        self.resize(560, 360)
+        self.setMinimumWidth(400)
+        layout = QVBoxLayout(self)
+        label = QLabel("Select visible tissues and adjust their opacity.")
+        label.setWordWrap(True)
+        layout.addWidget(label)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        contents = QWidget()
+        self.tissue_layout = QGridLayout(contents)
+        self.tissue_layout.setColumnStretch(1, 1)
+        scroll.setWidget(contents)
+        layout.addWidget(scroll)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons.rejected.connect(self.close)
+        layout.addWidget(buttons)
+        self.controls = {}
+        self.tissue_count = 0
+
+    def set_tissues(self, display):
+        self.tissue_layout.setRowStretch(self.tissue_count, 0)
+        while self.tissue_layout.count():
+            widget = self.tissue_layout.takeAt(0).widget()
+            if widget is not None:
+                widget.deleteLater()
+        self.controls = {}
+        for row, (name, (model_check, model_slider)) in enumerate(display.items()):
+            checkbox = QCheckBox(name)
+            checkbox.setChecked(model_check.isChecked())
+            slider = QSlider(Qt.Horizontal)
+            slider.setRange(0, 100)
+            slider.setValue(model_slider.value())
+            slider.setToolTip(f"Opacity for {name}")
+            value = QLabel(f"{slider.value()}%")
+            value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            value.setFixedWidth(40)
+            model_check.toggled.connect(checkbox.setChecked)
+            checkbox.toggled.connect(model_check.setChecked)
+            model_slider.valueChanged.connect(slider.setValue)
+            slider.valueChanged.connect(model_slider.setValue)
+            slider.valueChanged.connect(lambda v, label=value: label.setText(f"{v}%"))
+            self.tissue_layout.addWidget(checkbox, row, 0)
+            self.tissue_layout.addWidget(slider, row, 1)
+            self.tissue_layout.addWidget(value, row, 2)
+            self.controls[name] = (checkbox, slider)
+        self.tissue_count = len(display)
+        self.tissue_layout.setRowStretch(self.tissue_count, 1)
+
+
+class CameraDialog(QDialog):
+    def __init__(self, values, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Set camera view")
+        layout = QVBoxLayout(self)
+        description = QLabel(
+            "Azimuth is measured from +X toward +Y; altitude is above the XY plane.\n"
+            "Zoom is relative to Reset view. The current pan is retained."
+        )
+        description.setWordWrap(True)
+        layout.addWidget(description)
+        form = QFormLayout()
+        layout.addLayout(form)
+        self.azimuth = QDoubleSpinBox()
+        self.altitude = QDoubleSpinBox()
+        self.zoom = QDoubleSpinBox()
+        for box, low, high, decimals, suffix, value in (
+            (self.azimuth, -180, 180, 2, " deg", values[0]),
+            (self.altitude, -90, 90, 2, " deg", values[1]),
+            (self.zoom, 0.00001, 100000, 5, "x", values[2]),
+        ):
+            box.setDecimals(decimals)
+            box.setRange(low, high)
+            box.setSuffix(suffix)
+            box.setValue(value)
+        form.addRow("Azimuth", self.azimuth)
+        form.addRow("Altitude", self.altitude)
+        form.addRow("Zoom", self.zoom)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def values(self):
+        return self.azimuth.value(), self.altitude.value(), self.zoom.value()
 
 
 def empty_folder(parent, title):
@@ -247,6 +346,7 @@ class SettingsDialog(QDialog):
         )
         ui.outputEdit.setText(values["output_dir"])
         ui.slicesCheck.setChecked(values["slices"])
+        ui.incidentLiveDragCheck.setChecked(values["incident_live_drag"])
 
     def browse(self):
         path = QFileDialog.getExistingDirectory(
@@ -262,6 +362,7 @@ class SettingsDialog(QDialog):
         self.settings["start_mode"] = START_MODES[ui.startModeCombo.currentIndex()]
         self.settings["output_dir"] = ui.outputEdit.text().strip()
         self.settings["slices"] = ui.slicesCheck.isChecked()
+        self.settings["incident_live_drag"] = ui.incidentLiveDragCheck.isChecked()
         super().accept()
 
 

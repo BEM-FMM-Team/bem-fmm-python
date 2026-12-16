@@ -1,5 +1,5 @@
 """
-Coil placement used by the gui, on the three layer sphere
+Coil placement used by the gui, on the four-layer sphere
 """
 
 import numpy as np
@@ -7,6 +7,7 @@ import pytest
 
 from bemfmm.coils import default_coil, default_params, make_coil
 from bemfmm.coils.generators import GENERATORS
+from bemfmm.coils.rotation import axis_twist, twisted
 from bemfmm.gui.stimulation import Stimulation
 
 
@@ -50,7 +51,7 @@ def test_aim_follows_the_skin_normal(sphere):
 
 def test_aim_follows_the_align_tissue(sphere):
     stim, id, coil = placed_coil(sphere)
-    stim.set_align(*sphere.surface("gm"))
+    stim.set_align(*sphere.surface("brain"))
     target = np.array([0.010, 0.005, 0.020])
     stim.aim_coil(id, target, 0.010)
 
@@ -68,6 +69,83 @@ def test_aim_follows_the_align_tissue(sphere):
     np.testing.assert_allclose(
         coil.com, hit + normal * (0.020 + coil.bottom_to_com), atol=1e-9
     )
+
+
+@pytest.mark.parametrize(("angle", "facing"), [(40, 1), (140, -1)])
+@pytest.mark.parametrize("separate_align", [False, True])
+def test_drag_preserves_coil_facing_and_keeps_other_coils_still(
+    angle, facing, separate_align
+):
+    points = np.array(
+        [[-0.02, -0.02, 0], [0.02, -0.02, 0], [0.02, 0.02, 0], [-0.02, 0.02, 0]]
+    )
+    triangles = np.array([[0, 1, 2], [0, 2, 3]])
+    stim = Stimulation(Quiet())
+    stim.set_surface(points, triangles)
+    if separate_align:
+        stim.set_align(points - [0, 0, 0.01], triangles)
+    coil, other = default_coil(), default_coil()
+    angle = np.radians(angle)
+    coil.place(
+        np.array([0, 0, 0.04]),
+        twisted(np.array([np.sin(angle), 0, np.cos(angle)]), 35),
+    )
+    coil.distance = 0.01
+    coil_id = stim.insert_coil(coil)
+    stim.insert_coil(other)
+    other_position, other_rotation = other.com.copy(), other.rot.copy()
+    _, initial_twist = axis_twist(coil.rot)
+
+    stim.drag_coil(coil_id, np.array([0.005, 0.004, 0]))
+
+    np.testing.assert_allclose(coil_axis(coil), [0, 0, facing], atol=1e-9)
+    np.testing.assert_allclose(axis_twist(coil.rot)[1], initial_twist, atol=1e-9)
+    assert coil.com[2] > 0
+    np.testing.assert_array_equal(other.com, other_position)
+    np.testing.assert_array_equal(other.rot, other_rotation)
+
+
+@pytest.mark.parametrize("facing", [1, -1])
+def test_drag_gesture_keeps_facing_across_opposite_sides_of_sphere(sphere, facing):
+    stim, coil_id, coil = placed_coil(sphere)
+    stim.aim_coil(coil_id, np.array([0, 0, 0.042]), 0.01)
+    if facing < 0:
+        stim.flip_coil(coil_id)
+    stim.begin_coil_drag(coil_id)
+
+    for point in (np.array([0, 0, -0.042]), np.array([0.042, 0, 0])):
+        stim.drag_coil(coil_id, point)
+        _, _, normal = stim.nearest(coil.com)
+        assert facing * np.dot(coil_axis(coil), normal) > 0.99
+
+    stim.end_coil_drag()
+    assert stim.drag_facing is None
+
+
+@pytest.mark.parametrize("separate_align", [False, True])
+def test_flipped_coil_keeps_facing_when_reoriented_aimed_and_repositioned(
+    separate_align,
+):
+    points = np.array(
+        [[-0.02, -0.02, 0], [0.02, -0.02, 0], [0.02, 0.02, 0], [-0.02, 0.02, 0]]
+    )
+    triangles = np.array([[0, 1, 2], [0, 2, 3]])
+    stim = Stimulation(Quiet())
+    stim.set_surface(points, triangles)
+    if separate_align:
+        stim.set_align(points - [0, 0, 0.01], triangles)
+    coil = default_coil()
+    coil.place(np.array([0, 0, 0.04]), twisted(np.array([0, 0, 1]), 20))
+    coil_id = stim.insert_coil(coil)
+    stim.flip_coil(coil_id)
+
+    stim.auto_orient(coil_id)
+    np.testing.assert_allclose(coil_axis(coil), [0, 0, -1], atol=1e-9)
+    stim.aim_coil(coil_id, np.array([0.005, 0.004, 0]), 0.01)
+    np.testing.assert_allclose(coil_axis(coil), [0, 0, -1], atol=1e-9)
+    stim.set_distance(coil_id, 0.02)
+    np.testing.assert_allclose(coil_axis(coil), [0, 0, -1], atol=1e-9)
+    assert coil.com[2] > 0
 
 
 @pytest.mark.parametrize(
@@ -121,7 +199,7 @@ def test_electrode_shows_the_imprint(sphere):
     stim = Stimulation(view)
     stim.set_surface(*sphere.surface("skin"))
 
-    placed = [([0, 0, 0.042], 0.008, 240), ([0.042, 0, 0], 0.006, 18)]
+    placed = [([0, 0, 0.042], 0.008, 807), ([0.042, 0, 0], 0.006, 465)]
     for center, radius, facets in placed:
         id = stim.add_electrode(radius)
         stim.move_electrode(id, np.array(center))
@@ -132,6 +210,17 @@ def test_electrode_shows_the_imprint(sphere):
         center = stim.electrodes[id].center
         np.testing.assert_allclose(np.linalg.norm(P, axis=1), 0.042, rtol=5e-3)
         assert np.linalg.norm(P - center, axis=1).max() < radius + 2e-4
+
+
+def test_add_electrode_snaps_to_requested_position(sphere):
+    view = Recorder()
+    stim = Stimulation(view)
+    stim.set_surface(*sphere.surface("skin"))
+    position = np.array([0.0, 0.0, 0.042])
+
+    id = stim.add_electrode(xyz=position)
+
+    np.testing.assert_allclose(stim.electrodes[id].center, stim.nearest(position)[1])
 
 
 @pytest.mark.parametrize("radius", [1e-4, 0.002, 0.008, 0.015])
@@ -157,3 +246,34 @@ def test_electrode_imprint_matches_solver(sphere, radius):
     )
     _, t = view.meshes[f"electrode:{id}"]
     assert len(t) == np.sum(indicator == 1)
+
+
+def test_rotated_scaled_polygon_preview_matches_solver(sphere):
+    from bemfmm.electrode_shapes import make_regular_polygon_shape
+    from bemfmm.solvers.tdcs import imprint_electrodes
+
+    view = Recorder()
+    stim = Stimulation(view)
+    stim.set_surface(*sphere.surface("skin"))
+    id = stim.add_electrode(xyz=np.array([0, 0, 0.042]))
+    shape = make_regular_polygon_shape("Rounded pentagon", 5, True, 1, 24, 18)
+    stim.set_shape(id, shape)
+    stim.set_electrode_transform(id, scale_x=1.2, scale_y=0.8, rotation_deg=31)
+    electrode = stim.electrodes[id]
+
+    *_, indicator = imprint_electrodes(
+        sphere.P,
+        sphere.t,
+        sphere.normals,
+        sphere.condin,
+        sphere.condout,
+        sphere.interface,
+        sphere.tissue_id("skin"),
+        electrode.center[None, :],
+        np.array([electrode.effective_radius]),
+        [electrode.outline],
+        [False],
+    )
+    _, preview_triangles = view.meshes[f"electrode:{id}"]
+
+    assert len(preview_triangles) == np.sum(indicator == 1)

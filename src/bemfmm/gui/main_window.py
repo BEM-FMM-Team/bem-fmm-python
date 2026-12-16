@@ -1,12 +1,14 @@
 import shutil
 import sys
 import tempfile
+import zipfile
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
-from PySide6.QtCore import QEvent, QProcess, Qt, QUrl
+from PySide6.QtCore import QEvent, QProcess, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -16,6 +18,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDoubleSpinBox,
     QFileDialog,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
     QListWidgetItem,
@@ -24,6 +27,7 @@ from PySide6.QtWidgets import (
     QSlider,
     QStyle,
     QTableWidgetItem,
+    QWidget,
 )
 
 from bemfmm.coils import (
@@ -38,39 +42,43 @@ from bemfmm.coils.rotation import axis_twist, quat_to_xyz
 from bemfmm.conductivity import conductivity, find_conductivity
 from bemfmm.constants import eps0
 from bemfmm.electrode import montage_problem
-from bemfmm.export import export_matlab
-from bemfmm.model import (
-    HeadModel,
-    check_shells,
-    default_index,
-    read_index,
-    write_index,
+from bemfmm.electrode_shapes import (
+    builtin_shapes,
+    default_polygon_size_mm,
+    load_personal_shapes,
+    save_personal_shape,
 )
+from bemfmm.export import export_matlab
+from bemfmm.model import check_shells, default_index, read_index, write_index
 from bemfmm.planes import Plane, axis_planes, same_planes
 from bemfmm.plot.slice import LOG_FACTOR, load_slices
 from bemfmm.project import Project, copy_project
 from bemfmm.results import FIELD_LABELS, Result, package_version
 from bemfmm.scene import Scene
-from bemfmm.solvers.tdcs import TDCSOptions
-from bemfmm.solvers.tms import TMSOptions
+from bemfmm.solvers.presets import SOLVER_PRESETS
 
 from . import plots, theme
 from .dialogs import (
     MESH_FILTER,
+    CameraDialog,
     CoilParamsDialog,
     ExportDialog,
     ProjectDialog,
     SettingsDialog,
+    TissueDisplayDialog,
     empty_folder,
     last_project,
     new_project_from_surfaces,
     open_project_folder,
 )
+from .electrode_shape_dialog import ElectrodeShapeDialog
 from .field_display import (
     AUTO_COLOR_PERCENTILES,
     charge_density_display_scale,
     percentile_color_limits,
+    selected_result_values,
 )
+from .incident_worker import DONE, coil_arrays, same_coils, save_coils, save_model
 from .plots import PlotPanel
 from .settings import Settings
 from .solve_runner import STAGES, SolveRunner
@@ -92,25 +100,6 @@ MODE_NAMES = {"tms": "TMS", "tdcs": "TES"}
 # model is loaded is reported
 COIL_MOVED = 5e-3  # m
 
-# solver presets per mode: neighbor integrals, potential integrals (TES
-# only), max iterations and tolerance. Default is the command line default
-SOLVER_PRESETS = {
-    "tms": {
-        "Default": (TMSOptions.num_neighbors, None, TMSOptions.iter, TMSOptions.relres),
-        "Accurate": (64, None, 50, 1e-6),
-        "Fast": (4, None, 20, 1e-3),
-    },
-    "tdcs": {
-        "Default": (
-            TDCSOptions.num_neighbors,
-            TDCSOptions.num_neighbors_p,
-            TDCSOptions.iter,
-            TDCSOptions.relres,
-        ),
-        "Accurate": (64, 512, 50, 1e-6),
-        "Fast": (4, 32, 20, 1e-3),
-    },
-}
 CUSTOM_PRESET = "Custom"
 
 OTHER_TEMPLATE = "Template file..."
@@ -213,16 +202,45 @@ class MainWindow(QMainWindow):
         self.result_dir = None
         self.mode_results = {}  # result folder last shown in each mode
         self.slices = None
+        # residuals of the running solve, None when no solve runs
+        self.live_resvec = None
+        self.live_relres = None
 
         self.updating = False
         self.edit_session = None
+        self.electrode_shape_path = Path.home() / ".bemfmm" / "electrode_shapes.json"
+        self.electrode_shapes = builtin_shapes()
+        try:
+            personal = load_personal_shapes(self.electrode_shape_path)
+        except (OSError, ValueError) as error:
+            # a broken shapes file costs the custom shapes, not the start
+            QMessageBox.warning(
+                self,
+                "Electrode shapes",
+                f"Skipped {self.electrode_shape_path}: {error}",
+            )
+            personal = {}
+        self.electrode_shapes.update(personal)
         self.target_point = None
         self.aim_id = None  # coil the picked target is for
+        self.placing_electrode = False
         self.display = {}
+        self.tissue_display_dialog = None
         self.run_started = datetime.now()
+        self.solve_stage = ("", 1, 0)  # stage text and bar a slices job puts back
         self.solver_settings = {m: p["Default"] for m, p in SOLVER_PRESETS.items()}
         self.field_drawn = False
+        self.incident_worker = None  # process that stays up between updates
+        self.incident_model = None  # model the worker holds
+        self.incident_output = ""
+        self.incident_job = None  # model and coils the worker is computing
+        self.incident_field = None  # last whole-model field, with its model and coils
+        self.incident_coil_dragging = False
+        self.incident_timer = QTimer(self)
+        self.incident_timer.setSingleShot(True)
+        self.incident_timer.timeout.connect(self.start_incident_field)
         self.result_tissue = "gm"  # tissue results open on, the last one picked
+        self.result_tissue_controls = {}
         self.solver_mode = None  # mode the solver boxes currently hold
 
         if no_3d:
@@ -240,9 +258,11 @@ class MainWindow(QMainWindow):
         self.viewport.on_point = self.plane_point_picked
 
         self.stim = Stimulation(self.viewport)
+        self.stim.on_coils_changed = self.request_incident_field
         self.runner = SolveRunner(self)
         self.runner.progress.connect(self.solve_progress)
         self.runner.output.connect(self.solve_output)
+        self.runner.residual.connect(self.solve_residual)
         self.runner.finished.connect(self.solve_finished)
 
         self.mode_label = QLabel()
@@ -316,7 +336,15 @@ class MainWindow(QMainWindow):
         for box in (ui.electrodeX, ui.electrodeY, ui.electrodeZ):
             spin(box, -300.0, 300.0, 2, 0.5)
         spin(ui.electrodeRadius, 0.5, 50.0, 2, 0.5)
+        for box in (ui.electrodeScaleX, ui.electrodeScaleY):
+            spin(box, 10.0, 500.0, 0, 10.0)
+            box.setSuffix("%")
+        spin(ui.electrodeRotation, -180.0, 180.0, 1, 5.0)
+        ui.electrodeRotation.setSuffix(" deg")
+        ui.electrodeRotation.setWrapping(True)
         spin(ui.electrodeVoltage, -100.0, 100.0, 3, 0.1)
+        for shape in self.electrode_shapes.values():
+            ui.electrodeShape.addItem(shape["name"], shape)
 
         for box in (ui.planeNx, ui.planeNy, ui.planeNz):
             spin(box, -100.0, 100.0, 3, 0.1)
@@ -363,6 +391,7 @@ class MainWindow(QMainWindow):
             for widget in (
                 ui.aimButton,
                 ui.showResultButton,
+                ui.addElectrodeButton,
             ):
                 widget.setEnabled(False)
                 widget.setToolTip("Needs the 3D view")
@@ -374,6 +403,10 @@ class MainWindow(QMainWindow):
                 ui.actionViewLeft,
                 ui.actionViewRight,
                 ui.actionResetView,
+                ui.actionNormalOrientation,
+                ui.actionTriangleEdges,
+                ui.actionSetCameraView,
+                ui.actionShowCameraReadout,
                 ui.actionSaveImage,
             ):
                 action.setEnabled(False)
@@ -410,6 +443,10 @@ class MainWindow(QMainWindow):
         ui.actionViewLeft.triggered.connect(lambda: self.viewport.view("left"))
         ui.actionViewRight.triggered.connect(lambda: self.viewport.view("right"))
         ui.actionResetView.triggered.connect(self.viewport.reset_view)
+        ui.actionNormalOrientation.toggled.connect(self.viewport.set_normal_orientation)
+        ui.actionTriangleEdges.toggled.connect(self.viewport.set_triangle_edges)
+        ui.actionSetCameraView.triggered.connect(self.set_camera_view)
+        ui.actionShowCameraReadout.toggled.connect(self.viewport.show_camera_readout)
         ui.actionRun.triggered.connect(self.run)
         ui.actionSphere.triggered.connect(self.run_sphere)
         ui.actionDipole.triggered.connect(self.run_dipole)
@@ -446,6 +483,12 @@ class MainWindow(QMainWindow):
         ui.coilTwist.valueChanged.connect(self.coil_twist_edited)
         ui.coilDistance.valueChanged.connect(self.coil_distance_edited)
         ui.coilDIdt.valueChanged.connect(self.coil_dIdt_edited)
+        ui.coilDisplayButton.clicked.connect(self.show_tissue_display)
+        ui.incidentFieldCheck.toggled.connect(self.request_incident_field)
+        ui.incidentColormap.currentTextChanged.connect(
+            self.viewport.set_incident_colormap
+        )
+        ui.incidentFieldCheck.setEnabled(self.viewport.available)
         ui.autoOrientButton.clicked.connect(self.auto_orient)
         ui.flipButton.clicked.connect(self.flip_coil)
         ui.aimButton.toggled.connect(self.aim_toggled)
@@ -460,7 +503,12 @@ class MainWindow(QMainWindow):
         for box in (ui.electrodeX, ui.electrodeY, ui.electrodeZ):
             box.valueChanged.connect(self.electrode_position_edited)
         ui.electrodeRadius.valueChanged.connect(self.electrode_radius_edited)
+        ui.electrodeScaleX.valueChanged.connect(self.electrode_transform_edited)
+        ui.electrodeScaleY.valueChanged.connect(self.electrode_transform_edited)
+        ui.electrodeRotation.valueChanged.connect(self.electrode_transform_edited)
         ui.electrodeVoltage.valueChanged.connect(self.electrode_voltage_edited)
+        ui.electrodeShape.currentIndexChanged.connect(self.electrode_shape_edited)
+        ui.designElectrodeShape.clicked.connect(self.design_electrode_shape)
 
         ui.planeList.currentRowChanged.connect(self.plane_selected)
         ui.addPlaneButton.clicked.connect(self.add_plane)
@@ -502,7 +550,6 @@ class MainWindow(QMainWindow):
 
         # results
         ui.resultField.currentIndexChanged.connect(self.result_selection_changed)
-        ui.resultTissue.currentIndexChanged.connect(self.result_selection_changed)
         ui.resultColormap.currentIndexChanged.connect(self.update_result_view)
         ui.autoRange.toggled.connect(self.auto_range_toggled)
         ui.rangeLowPercentile.valueChanged.connect(self.range_percentile_changed)
@@ -564,6 +611,20 @@ class MainWindow(QMainWindow):
                 "Copy it to keep setups and runs in the project."
             )
         ui.projectName.setText(text)
+        if project.deduplicate_interfaces:
+            ui.tissueHint.setText(
+                "Shared triangles are merged into one interface. The Outside "
+                "column applies only to facets without a matching tissue surface."
+            )
+        else:
+            ui.tissueHint.setText(
+                "Each tissue is a closed surface. Outside is the tissue just "
+                "beyond that surface, FreeSpace for air."
+            )
+        if project.smooth_nonmanifold:
+            ui.tissueHint.setText(
+                ui.tissueHint.text() + " Non-manifold Taubin smoothing is enabled."
+            )
         ui.copyProjectButton.setEnabled(project.index_path.is_file())
         self.ui.outputDir.setText(self.output_dir())
         self.fill_project_setups()
@@ -644,7 +705,8 @@ class MainWindow(QMainWindow):
             with busy():
                 self.statusBar().showMessage(f"Loading {index_path}")
                 QApplication.processEvents()
-                model = HeadModel.load(index_path, verbose=False)
+                project = self.project or Project.for_index(index_path)
+                model = project.model(index_path=index_path, verbose=False)
         except (OSError, ValueError, RuntimeError) as error:
             QMessageBox.warning(self, "Could not load the model", str(error))
             self.statusBar().clearMessage()
@@ -664,7 +726,10 @@ class MainWindow(QMainWindow):
             skin = (outer or names)[0]
         target = ui.targetCombo.currentText()
         if target not in names:
-            target = next((t for t in ("wm", "gm") if t in names), names[-1])
+            target = next(
+                (t for t in ("wm", "gm", "Cerebrum_grey_matter") if t in names),
+                names[-1],
+            )
 
         # combos keep their tissue when the new model has it
         values = {}
@@ -677,6 +742,7 @@ class MainWindow(QMainWindow):
             self.viewport.set_surfaces(
                 {name: model.surface(name) for name in names},
                 visible=[values[self.placement_combo()]],
+                colors=model.tissue_colors,
             )
 
         self.updating = True
@@ -707,7 +773,9 @@ class MainWindow(QMainWindow):
         # signed distance of every coil center above its placement surface
         if not self.stim.coils:
             return {}
-        surface = Surface(*self.model.surface(self.ui.coilSurfaceCombo.currentText()))
+        surface = Surface(
+            *self.placement_surface(self.ui.coilSurfaceCombo.currentText())
+        )
         heights = {}
         for id, coil in self.stim.coils.items():
             _, center, normal = surface.nearest(coil.com)
@@ -719,7 +787,7 @@ class MainWindow(QMainWindow):
         if not self.stim.electrodes:
             return
         name = self.ui.electrodeSurfaceCombo.currentText()
-        self.stim.set_surface(*self.model.surface(name))
+        self.stim.set_surface(*self.placement_surface(name))
         moved = [
             id
             for id, electrode in self.stim.electrodes.items()
@@ -772,7 +840,7 @@ class MainWindow(QMainWindow):
             table.setItem(row, 0, item)
 
             box = QDoubleSpinBox()
-            spin(box, 0.0, 1000.0, 4, 0.01)
+            spin(box, 0.0, 1000.0, 8, 0.00001)
             box.setValue(cond)
             box.setFrame(False)
             box.valueChanged.connect(self.tissue_edited)
@@ -857,11 +925,21 @@ class MainWindow(QMainWindow):
     def default_conductivities(self):
         # one undo step, tissues not in the list keep their value
         shells, unknown = {}, []
+        project_shells = (
+            read_index(self.project.index_path)
+            if self.project and self.project.deduplicate_interfaces
+            else {}
+        )
         for name, (cond, outside, path) in self.read_tissue_table().items():
-            entry = find_conductivity(name)
-            if entry is None:
+            if name in project_shells:
+                default = project_shells[name][0]
+            else:
+                entry = find_conductivity(name)
+                default = entry.value if entry else None
+            if default is None:
                 unknown.append(name)
-            shells[name] = (entry.value if entry else cond, outside, path)
+                default = cond
+            shells[name] = (default, outside, path)
         if shells != self.shells:
             self.commit_tissues(shells, refill=True)
         message = "Conductivities set from the default list"
@@ -939,18 +1017,195 @@ class MainWindow(QMainWindow):
             slider.setRange(0, 100)
             slider.setValue(100)
             checkbox.toggled.connect(self.apply_display)
-            slider.valueChanged.connect(self.apply_display)
+            slider.valueChanged.connect(self.apply_surface_styles)
             layout.addWidget(checkbox, row, 0)
             layout.addWidget(slider, row, 1)
             self.display[name] = (checkbox, slider)
         layout.setColumnStretch(1, 1)
         layout.setRowStretch(len(self.model.names), 1)
+        self.ui.coilDisplayButton.setEnabled(bool(self.display))
+        if self.tissue_display_dialog is not None:
+            self.tissue_display_dialog.set_tissues(self.display)
 
-    def apply_display(self):
+    def show_tissue_display(self):
+        if self.tissue_display_dialog is None:
+            self.tissue_display_dialog = TissueDisplayDialog(self)
+            self.tissue_display_dialog.set_tissues(self.display)
+        self.tissue_display_dialog.show()
+        self.tissue_display_dialog.raise_()
+        self.tissue_display_dialog.activateWindow()
+
+    def apply_surface_styles(self):
         for name, (checkbox, slider) in self.display.items():
             self.viewport.set_surface_style(
                 name, checkbox.isChecked(), slider.value() / 100.0
             )
+
+    def apply_display(self):
+        self.apply_surface_styles()
+        self.request_incident_field()
+
+    def incident_field_active(self):
+        return (
+            self.viewport.available
+            and self.ui.incidentFieldCheck.isChecked()
+            and self.tms
+            and self.model is not None
+            and bool(self.stim.coils)
+            and any(checkbox.isChecked() for checkbox, _ in self.display.values())
+            and not (self.result is not None and self.field_shown())
+        )
+
+    def incident_drag_deferred(self):
+        return (
+            self.incident_coil_dragging
+            and self.viewport.drag_key is not None
+            and not self.settings["incident_live_drag"]
+        )
+
+    def request_incident_field(self, *_):
+        if not self.incident_field_active():
+            self.incident_timer.stop()
+            self.stop_incident_worker()
+            if self.viewport.clear_incident_field():
+                self.viewport.render()
+            if self.statusBar().currentMessage() in (
+                "Updating incident E-field preview...",
+                "Incident E-field updates after coil release",
+            ):
+                self.statusBar().clearMessage()
+            return
+        if self.incident_drag_deferred():
+            self.incident_timer.stop()
+            self.statusBar().showMessage("Incident E-field updates after coil release")
+            return
+        if self.incident_current(self.incident_field):
+            # coils and model unchanged, the last field covers every tissue
+            self.incident_timer.stop()
+            self.show_incident_field()
+            return
+        self.statusBar().showMessage("Updating incident E-field preview...")
+        if self.incident_current(self.incident_job):
+            self.incident_timer.stop()
+        elif not self.incident_timer.isActive():
+            self.incident_timer.start(50)
+
+    def incident_current(self, entry):
+        return (
+            entry is not None
+            and entry.model is self.model
+            and same_coils(entry.coils, list(self.stim.coils.values()))
+        )
+
+    def show_incident_field(self):
+        field, model = self.incident_field.field, self.model
+        self.viewport.show_incident_field(
+            {
+                name: field[model.facets(name)]
+                for name, (checkbox, _) in self.display.items()
+                if checkbox.isChecked()
+            }
+        )
+        self.statusBar().showMessage("Incident E-field preview (V/m)", 5000)
+
+    def start_incident_field(self):
+        if not self.incident_field_active() or self.incident_drag_deferred():
+            return
+        if self.incident_job is not None:
+            # the worker is busy, its field lands first and asks again
+            return
+        coils = coil_arrays(self.stim.coils.values())
+        try:
+            if self.incident_worker is None or self.incident_model is not self.model:
+                self.start_incident_worker()
+            save_coils(self.temp_dir / "incident-coils.npz", coils)
+        except (OSError, ValueError) as error:
+            self.incident_failed(str(error))
+            return
+        self.incident_job = SimpleNamespace(model=self.model, coils=coils)
+        self.incident_worker.write(b"\n")
+
+    def start_incident_worker(self):
+        self.stop_incident_worker()
+        model_path = self.temp_dir / "incident-model.npz"
+        save_model(model_path, self.model.P, self.model.t)
+        self.incident_model = self.model
+        self.incident_output = ""
+        process = QProcess(self)
+        process.setProcessChannelMode(QProcess.MergedChannels)
+        process.readyReadStandardOutput.connect(self.incident_worker_output)
+        process.finished.connect(self.incident_worker_exited)
+        process.errorOccurred.connect(self.incident_worker_error)
+        process.start(
+            sys.executable,
+            [
+                "-m",
+                "bemfmm.gui.incident_worker",
+                str(model_path),
+                str(self.temp_dir / "incident-coils.npz"),
+                str(self.temp_dir / "incident-field.npy"),
+            ],
+        )
+        self.incident_worker = process
+
+    def stop_incident_worker(self):
+        if self.incident_worker is None:
+            return
+        process, self.incident_worker = self.incident_worker, None
+        self.incident_job = None
+        # a killed worker must not report back
+        process.blockSignals(True)
+        process.kill()
+        process.waitForFinished()
+        process.deleteLater()
+
+    def read_incident_output(self):
+        output = bytes(self.incident_worker.readAllStandardOutput())
+        self.incident_output += output.decode(errors="replace").replace("\r", "")
+
+    def incident_worker_output(self):
+        self.read_incident_output()
+        if f"{DONE}\n" not in self.incident_output or self.incident_job is None:
+            return
+        self.incident_output = ""
+        try:
+            field = np.load(self.temp_dir / "incident-field.npy")
+        except (OSError, ValueError) as error:
+            self.incident_failed(str(error))
+            return
+        self.incident_field_finished(field)
+
+    def incident_worker_error(self, error):
+        if error == QProcess.FailedToStart:
+            self.incident_failed(self.incident_worker.errorString())
+
+    def incident_worker_exited(self, code, status):
+        # only a worker that died on its own gets here
+        self.read_incident_output()
+        self.incident_failed(
+            self.incident_output.strip() or f"Preview process exited with code {code}."
+        )
+
+    def incident_failed(self, message):
+        self.stop_incident_worker()
+        if self.incident_field_active():
+            self.ui.incidentFieldCheck.setChecked(False)
+            QMessageBox.warning(self, "Incident E-field preview failed", message)
+            self.statusBar().clearMessage()
+
+    def incident_field_finished(self, field):
+        job, self.incident_job = self.incident_job, None
+        if not self.incident_current(self.incident_field):
+            self.incident_field = SimpleNamespace(
+                model=job.model, coils=job.coils, field=field
+            )
+        if not self.incident_field_active() or self.incident_drag_deferred():
+            return
+        current = self.incident_current(self.incident_field)
+        if current or (self.incident_coil_dragging and job.model is self.model):
+            self.show_incident_field()
+        if not current:
+            self.incident_timer.start(0)
 
     # stimulation
     def set_mode(self, tms):
@@ -992,6 +1247,7 @@ class MainWindow(QMainWindow):
         self.update_solve_summary()
         self.update_title()
         self.show_mode_result(mode)
+        self.request_incident_field()
 
     def show_mode_result(self, mode):
         # each mode shows its own last result, or none
@@ -1065,11 +1321,20 @@ class MainWindow(QMainWindow):
         # what coils or electrodes of the current mode sit on
         return self.placement_combo().currentText()
 
+    def placement_surface(self, name):
+        skin = self.project.skin if self.project else self.settings["skin"]
+        if (
+            name == skin
+            and self.model.outside[self.model.tissue_id(name)] == "FreeSpace"
+        ):
+            return self.model.surface_air(name)
+        return self.model.surface(name)
+
     def apply_surfaces(self):
         if self.model is None or self.surface not in self.model.names:
             return
         name = self.surface
-        self.stim.set_surface(*self.model.surface(name))
+        self.stim.set_surface(*self.placement_surface(name))
         self.viewport.set_pick_surface(name)
         if name in self.display:
             self.display[name][0].setChecked(True)
@@ -1097,7 +1362,7 @@ class MainWindow(QMainWindow):
             align in self.model.names
             and align != self.ui.coilSurfaceCombo.currentText()
         ):
-            self.stim.set_align(*self.model.surface(align))
+            self.stim.set_align(*self.placement_surface(align))
         else:
             self.stim.set_align()
 
@@ -1189,7 +1454,11 @@ class MainWindow(QMainWindow):
 
     def escape(self):
         # leaves target or point picking first, then clears the selection
-        if self.ui.aimButton.isChecked() or self.ui.pickPlaneButton.isChecked():
+        if (
+            self.ui.aimButton.isChecked()
+            or self.ui.pickPlaneButton.isChecked()
+            or self.placing_electrode
+        ):
             self.stop_modes()
         else:
             self.stim_list().setCurrentRow(-1)
@@ -1202,8 +1471,12 @@ class MainWindow(QMainWindow):
         return super().eventFilter(watched, event)
 
     def stop_modes(self):
-        # leaving target picking any other way than Place coil cancels it
+        # Cancel any in-progress target or surface-pick interaction.
         self.target_point = None
+        if self.placing_electrode:
+            self.placing_electrode = False
+            self.viewport.stop_point_pick()
+            self.statusBar().clearMessage()
         if self.ui.aimButton.isChecked():
             self.ui.aimButton.setChecked(False)
         self.ui.pickPlaneButton.setChecked(False)
@@ -1342,6 +1615,7 @@ class MainWindow(QMainWindow):
         self.begin_edit(f"coil:{id}")
         # shown in A/us, stored in A/s
         self.stim.coils[id].dIdt = self.ui.coilDIdt.value() * 1e6
+        self.request_incident_field()
 
     def auto_orient(self):
         id = self.current_id(self.ui.coilList)
@@ -1399,10 +1673,22 @@ class MainWindow(QMainWindow):
 
     # electrodes
     def add_electrode(self):
-        if self.model is None:
+        if self.model is None or not self.viewport.available:
             return
         self.stop_modes()
-        self.stim.add_electrode()
+        self.edit_session = None
+        surface = self.ui.electrodeSurfaceCombo.currentText()
+        self.placing_electrode = True
+        self.viewport.start_point_pick(surface)
+        self.statusBar().showMessage(
+            f"Click on {surface} to place the electrode. Press Esc to cancel."
+        )
+
+    def place_electrode(self, point):
+        self.placing_electrode = False
+        self.viewport.stop_point_pick()
+        self.statusBar().clearMessage()
+        self.stim.add_electrode(xyz=point)
         self.edit_session = None
         self.mark_dirty()
         self.refresh_lists()
@@ -1449,7 +1735,24 @@ class MainWindow(QMainWindow):
         ui.electrodeY.setValue(electrode.center[1] * 1000)
         ui.electrodeZ.setValue(electrode.center[2] * 1000)
         ui.electrodeRadius.setValue(electrode.radius * 1000)
+        ui.electrodeScaleX.setValue(electrode.scale_x * 100)
+        ui.electrodeScaleY.setValue(electrode.scale_y * 100)
+        ui.electrodeRotation.setValue(electrode.rotation_deg)
         ui.electrodeVoltage.setValue(electrode.voltage)
+        shape_index = next(
+            (
+                index
+                for index in range(ui.electrodeShape.count())
+                if ui.electrodeShape.itemData(index)["name"].casefold()
+                == electrode.shape["name"].casefold()
+            ),
+            -1,
+        )
+        if shape_index < 0:
+            ui.electrodeShape.addItem(electrode.shape["name"], electrode.shape)
+            shape_index = ui.electrodeShape.count() - 1
+        ui.electrodeShape.setCurrentIndex(shape_index)
+        ui.electrodeRadius.setEnabled("base_radius" not in electrode.shape)
         self.updating = False
 
     def electrode_position_edited(self):
@@ -1471,6 +1774,67 @@ class MainWindow(QMainWindow):
         self.begin_edit(f"electrode:{id}")
         self.stim.set_radius(id, self.ui.electrodeRadius.value() / 1000)
 
+    def electrode_transform_edited(self, *args):
+        id = self.current_id(self.ui.electrodeList)
+        if self.updating or id is None:
+            return
+        self.begin_edit(f"electrode:{id}")
+        self.stim.set_electrode_transform(
+            id,
+            scale_x=self.ui.electrodeScaleX.value() / 100,
+            scale_y=self.ui.electrodeScaleY.value() / 100,
+            rotation_deg=self.ui.electrodeRotation.value(),
+        )
+
+    def electrode_shape_edited(self, index):
+        id = self.current_id(self.ui.electrodeList)
+        if self.updating or id is None or index < 0:
+            return
+        shape = self.ui.electrodeShape.itemData(index)
+        if shape == self.stim.electrodes[id].shape:
+            return
+        self.discrete_edit()
+        self.stim.set_shape(id, shape)
+        self.ui.electrodeRadius.setEnabled("base_radius" not in shape)
+
+    def design_electrode_shape(self):
+        id = self.current_id(self.ui.electrodeList)
+        if id is None:
+            return
+        electrode = self.stim.electrodes[id]
+        default_size_mm = (
+            default_polygon_size_mm(self.stim.surface.P)
+            if self.stim.surface is not None
+            else 10.0
+        )
+        dialog = ElectrodeShapeDialog(
+            electrode.shape, self, default_size_mm=default_size_mm
+        )
+        if dialog.exec() != QDialog.Accepted:
+            return
+        try:
+            shape = save_personal_shape(self.electrode_shape_path, dialog.shape)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Electrode footprint", str(error))
+            return
+        index = next(
+            (
+                index
+                for index in range(self.ui.electrodeShape.count())
+                if self.ui.electrodeShape.itemData(index)["name"].casefold()
+                == shape["name"].casefold()
+            ),
+            -1,
+        )
+        if index < 0:
+            self.ui.electrodeShape.addItem(shape["name"], shape)
+            index = self.ui.electrodeShape.count() - 1
+        else:
+            self.ui.electrodeShape.setItemText(index, shape["name"])
+            self.ui.electrodeShape.setItemData(index, shape)
+        self.ui.electrodeShape.setCurrentIndex(index)
+        self.electrode_shape_edited(index)
+
     def electrode_voltage_edited(self):
         id = self.current_id(self.ui.electrodeList)
         if self.updating or id is None:
@@ -1482,6 +1846,11 @@ class MainWindow(QMainWindow):
     # dragging, done in the 3D view
     def drag_begin(self):
         self.discrete_edit()
+        self.incident_coil_dragging = self.viewport.drag_key.startswith("coil:")
+        if self.incident_coil_dragging:
+            self.stim.begin_coil_drag(self.viewport.drag_key.split(":", 1)[1])
+        if self.incident_drag_deferred():
+            self.request_incident_field()
         self.ui.coilEditor.setEnabled(False)
         self.ui.electrodeEditor.setEnabled(False)
 
@@ -1496,11 +1865,16 @@ class MainWindow(QMainWindow):
             self.stim.move_electrode(id, point)
 
     def drag_end(self):
+        deferred = self.incident_drag_deferred()
+        self.incident_coil_dragging = False
+        self.stim.end_coil_drag()
         ui = self.ui
         ui.coilEditor.setEnabled(self.current_id(ui.coilList) is not None)
         ui.electrodeEditor.setEnabled(self.current_id(ui.electrodeList) is not None)
         self.refresh_coil_editor()
         self.refresh_electrode_editor()
+        if deferred:
+            self.request_incident_field()
 
     # planes
     def set_model_box(self, low, high):
@@ -1620,6 +1994,9 @@ class MainWindow(QMainWindow):
             self.statusBar().clearMessage()
 
     def plane_point_picked(self, point):
+        if self.placing_electrode:
+            self.place_electrode(point)
+            return
         row = self.current_plane()
         if row is not None:
             self.replace_plane(Plane(self.stim.planes[row].normal, point))
@@ -1643,6 +2020,9 @@ class MainWindow(QMainWindow):
         self.updating = False
         self.refresh_plane_editor()
         self.update_slice_info()
+        if self.slices is None:
+            # the message says whether there are planes to compute
+            self.plots["slices"].refresh()
 
     def refresh_plane_editor(self):
         ui = self.ui
@@ -1785,7 +2165,7 @@ class MainWindow(QMainWindow):
         electrode_surface = self.ui.electrodeSurfaceCombo.currentText()
         if scene.electrodes and electrode_surface != self.surface:
             # electrodes snap to their own surface in a TMS setup
-            self.stim.set_surface(*self.model.surface(electrode_surface))
+            self.stim.set_surface(*self.placement_surface(electrode_surface))
         for electrode in scene.electrodes:
             self.stim.insert_electrode(electrode)
         self.apply_surfaces()
@@ -1899,6 +2279,16 @@ class MainWindow(QMainWindow):
             return str(self.index_file)
         path = run_dir / "tissue_index.yaml"
         write_index(path, self.applied_shells)
+        if self.project is not None:
+            Project(
+                run_dir,
+                name=self.project.name,
+                skin=self.project.skin,
+                flip_xy=self.project.flip_xy,
+                deduplicate_interfaces=self.project.deduplicate_interfaces,
+                tissue_colors=dict(self.project.tissue_colors),
+                smooth_nonmanifold=self.project.smooth_nonmanifold,
+            ).save()
         return str(path)
 
     def run(self):
@@ -1980,10 +2370,8 @@ class MainWindow(QMainWindow):
         if kind == "tes":
             args += ["--num-neighbors-p", str(ui.numNeighborsP.value())]
             args += ["--skin", surface]
-        if ui.computeSlices.isChecked():
-            args += ["--slices"]
 
-        self.start_run(args, run_dir)
+        self.start_run(args, run_dir, ui.relres.value())
 
     def run_sphere(self):
         if self.runner.running:
@@ -1997,8 +2385,11 @@ class MainWindow(QMainWindow):
             return
         self.start_run(["sphere", "--output-dir", run_dir, "--no-plot"], run_dir)
 
-    def start_run(self, args, run_dir):
+    def start_run(self, args, run_dir, relres=None):
         ui = self.ui
+        self.live_resvec = []
+        self.live_relres = relres
+        self.plots["convergence"].refresh()
         ui.logView.clear()
         self.set_running(True)
         ui.cancelButton.setEnabled(True)
@@ -2019,7 +2410,12 @@ class MainWindow(QMainWindow):
         ui = self.ui
         label = STAGES.get(stage, stage)
         if self.runner.job == "slices":
-            self.set_slice_info(f"Computing slices, {done} of {total} done")
+            text = f"Computing slices, {done} of {total} done"
+            ui.stageLabel.setText(text)
+            ui.progressBar.setRange(0, total)
+            ui.progressBar.setValue(done)
+            if self.slices_computing():
+                self.set_slice_info(text)
             return
         if total > 0:
             ui.progressBar.setRange(0, total)
@@ -2032,24 +2428,44 @@ class MainWindow(QMainWindow):
             ui.progressBar.setRange(0, 0)
         ui.stageLabel.setText(label)
 
+    def solve_residual(self, iteration, residual):
+        if self.live_resvec is None:
+            return  # no solve running
+        if not self.live_resvec:
+            self.ui.viewTabs.setCurrentWidget(self.ui.convergenceTab)
+        self.live_resvec.append(residual)
+        self.plots["convergence"].refresh()
+
     def solve_output(self, line):
         self.ui.logView.appendPlainText(line)
 
     def solve_finished(self, ok, run_dir):
         ui = self.ui
         self.set_running(False)
-        if self.runner.job == "slices":
-            self.slices_finished(ok)
-            return
         ui.cancelButton.setEnabled(False)
+        if self.runner.job == "slices":
+            text, maximum, value = self.solve_stage
+            ui.stageLabel.setText(text)
+            ui.progressBar.setRange(0, maximum)
+            ui.progressBar.setValue(value)
+            self.slices_finished(ok, run_dir)
+            return
         ui.progressBar.setRange(0, 1)
         ui.progressBar.setValue(1 if ok else 0)
+        self.live_resvec = None
+        self.plots["convergence"].refresh()
         seconds = (datetime.now() - self.run_started).total_seconds()
 
         if ok:
             ui.stageLabel.setText(f"Finished in {seconds:.0f} s")
-            self.load_result(run_dir)
+            if not self.load_result(run_dir):
+                return
             ui.sideTabs.setCurrentWidget(ui.resultsTab)
+            if self.viewport.available:
+                ui.viewTabs.setCurrentWidget(ui.sceneTab)
+            # slices are slow, they run on their own after the result is shown
+            if ui.computeSlices.isChecked() and self.result.kind in MODE_NAMES:
+                self.slices_after_run()
         elif self.runner.cancelled:
             ui.stageLabel.setText("Cancelled")
         else:
@@ -2077,7 +2493,7 @@ class MainWindow(QMainWindow):
                 result = Result.load(path)
         except (OSError, ValueError, KeyError) as error:
             QMessageBox.warning(self, "Could not open the result", str(error))
-            return
+            return False
 
         ui = self.ui
         self.result = result
@@ -2105,16 +2521,50 @@ class MainWindow(QMainWindow):
         for name, (label, unit) in FIELD_LABELS.items():
             if name in result.fields:
                 if name == "c":
-                    _, unit = charge_density_display_scale(result.fields[name] * eps0)
+                    _, unit = self.charge_display_scale()
                 ui.resultField.addItem(f"{label} ({unit})", name)
-        ui.resultTissue.clear()
-        ui.resultTissue.addItems(result.tissues)
-        for tissue in (self.result_tissue, "gm"):
-            if tissue in result.tissues:
-                ui.resultTissue.setCurrentText(tissue)
-                break
-        else:
-            ui.resultTissue.setCurrentIndex(len(result.tissues) - 1)
+        ui.resultTissues.clear()
+        self.result_tissue_controls = {}
+        selected_tissue = next(
+            (
+                tissue
+                for tissue in (self.result_tissue, "gm", "Cerebrum_grey_matter")
+                if tissue in result.tissues
+            ),
+            result.tissues[-1] if result.tissues else None,
+        )
+        for tissue in result.tissues:
+            row = QWidget(ui.resultTissues)
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(2, 0, 2, 0)
+            checkbox = QCheckBox(tissue, row)
+            checkbox.setChecked(tissue == selected_tissue)
+            slider = QSlider(Qt.Orientation.Horizontal, row)
+            slider.setRange(0, 100)
+            slider.setValue(100)
+            slider.setToolTip(f"Opacity for {tissue}")
+            opacity_label = QLabel("100%", row)
+            opacity_label.setAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
+            opacity_label.setFixedWidth(36)
+            row_layout.addWidget(checkbox)
+            row_layout.addWidget(slider, 1)
+            row_layout.addWidget(opacity_label)
+            item = QListWidgetItem()
+            item.setSizeHint(row.sizeHint())
+            ui.resultTissues.addItem(item)
+            ui.resultTissues.setItemWidget(item, row)
+            self.result_tissue_controls[tissue] = (checkbox, slider)
+            checkbox.toggled.connect(
+                lambda checked, name=tissue: self.result_tissue_toggled(name, checked)
+            )
+            slider.valueChanged.connect(
+                lambda value, label=opacity_label: label.setText(f"{value}%")
+            )
+            slider.valueChanged.connect(
+                lambda value, name=tissue: self.result_opacity_changed(name, value)
+            )
         self.updating = False
 
         electrodes = info.get("electrodes", [])
@@ -2169,6 +2619,8 @@ class MainWindow(QMainWindow):
         if mode != self.mode:
             # set_mode finds this result already shown
             (ui.actionModeTMS if mode == "tms" else ui.actionModeTDCS).setChecked(True)
+        self.request_incident_field()
+        return True
 
     def clear_result(self):
         # no result for this mode, the Results tab and views go back to empty
@@ -2183,7 +2635,8 @@ class MainWindow(QMainWindow):
             label.setText("-")
         self.updating = True
         ui.resultField.clear()
-        ui.resultTissue.clear()
+        ui.resultTissues.clear()
+        self.result_tissue_controls = {}
         self.updating = False
         ui.rangeLowValue.setText("")
         ui.rangeHighValue.setText("")
@@ -2208,26 +2661,55 @@ class MainWindow(QMainWindow):
         self.update_slice_info()
         for panel in self.plots.values():
             panel.refresh()
+        self.request_incident_field()
 
     def result_values(self):
         name = self.ui.resultField.currentData()
-        tissue = self.ui.resultTissue.currentText()
-        if self.result is None or name is None or not tissue:
+        tissues = self.selected_result_tissues()
+        if self.result is None or name is None:
             return None, None, None
-        values = self.result.on(name, tissue)
+        values = selected_result_values(self.result, name, tissues)
+        if values is None:
+            return None, None, None
         unit = FIELD_LABELS[name][1]
         if name == "c":
             # c is normalized by eps0; display the physical charge density.
-            scale, unit = charge_density_display_scale(self.result.fields[name] * eps0)
+            scale, unit = self.charge_display_scale()
             values = values * eps0 * scale
         return name, values, unit
+
+    def charge_display_scale(self):
+        return charge_density_display_scale(self.result.fields["c"] * eps0)
+
+    def selected_result_tissues(self):
+        return [
+            tissue
+            for tissue, (checkbox, _) in self.result_tissue_controls.items()
+            if checkbox.isChecked()
+        ]
+
+    def result_opacity_changed(self, tissue, value):
+        # the field meshes follow the order of the checked tissues
+        tissues = self.selected_result_tissues()
+        if self.field_drawn and tissue in tissues:
+            self.viewport.set_field_alpha(tissues.index(tissue), value / 100)
+
+    def result_tissue_toggled(self, tissue, checked):
+        if checked:
+            self.result_tissue = tissue
+        self.result_selection_changed()
 
     def result_selection_changed(self):
         if self.updating:
             return
-        self.result_tissue = self.ui.resultTissue.currentText()
+        tissues = self.selected_result_tissues()
+        if tissues and self.result_tissue not in tissues:
+            self.result_tissue = tissues[0]
         name, values, unit = self.result_values()
         if values is None:
+            self.ui.rangeLowValue.clear()
+            self.ui.rangeHighValue.clear()
+            self.update_result_view()
             return
         label, _ = FIELD_LABELS[name]
         self.ui.resultField.setItemText(
@@ -2271,9 +2753,29 @@ class MainWindow(QMainWindow):
             return
         name, values, unit = self.result_values()
         if values is None:
+            if self.field_drawn:
+                self.viewport.clear_field()
+                self.apply_display()
+                self.field_drawn = False
+                self.show_items()
             return
         label, _ = FIELD_LABELS[name]
-        tissue = self.ui.resultTissue.currentText()
+        tissues = self.selected_result_tissues()
+        field_data = []
+        scale = 1.0
+        if name == "c":
+            scale = eps0 * self.charge_display_scale()[0]
+        for tissue in tissues:
+            tissue_values = self.result.on(name, tissue)
+            if name == "c":
+                tissue_values = tissue_values * scale
+            field_data.append(
+                (
+                    self.result.triangles(tissue),
+                    tissue_values,
+                    self.result_tissue_controls[tissue][1].value() / 100,
+                )
+            )
         with busy():
             low, high = percentile_color_limits(
                 values,
@@ -2282,8 +2784,7 @@ class MainWindow(QMainWindow):
             )
             self.viewport.show_field(
                 self.result.P,
-                self.result.t[self.result.facets(tissue)],
-                values,
+                field_data,
                 self.ui.resultColormap.currentText(),
                 low,
                 high,
@@ -2291,7 +2792,8 @@ class MainWindow(QMainWindow):
             )
         self.field_drawn = True
         self.show_items()
-        self.statusBar().showMessage(f"{label} on {tissue}", 5000)
+        tissue_label = tissues[0] if len(tissues) == 1 else f"{len(tissues)} tissues"
+        self.statusBar().showMessage(f"{label} on {tissue_label}", 5000)
 
     def show_items(self, *_):
         # the coils or electrodes of the mode, over a result only when asked
@@ -2325,10 +2827,19 @@ class MainWindow(QMainWindow):
             self.apply_display()
             self.field_drawn = False
             self.show_items()
+        self.request_incident_field()
 
     # result tabs
     def draw_convergence(self, figure):
-        plots.draw_convergence(figure, self.result)
+        if self.live_resvec == []:
+            plots.draw_message(figure, "Waiting for the first iteration")
+        elif self.live_resvec is not None:
+            plots.draw_convergence(figure, self.live_resvec, self.live_relres)
+        elif self.result is None:
+            plots.draw_message(figure, "No result loaded")
+        else:
+            relres = self.result.info.get("options", {}).get("relres")
+            plots.draw_convergence(figure, self.result.resvec, relres)
 
     def draw_currents(self, figure):
         electrodes = self.result.info.get("electrodes", []) if self.result else []
@@ -2346,7 +2857,17 @@ class MainWindow(QMainWindow):
             self.ui.sliceColormap.currentText(),
             self.slice_outside(),
             self.slice_scale(),
+            self.no_slices_message(),
         )
+
+    def no_slices_message(self):
+        if self.slices_computing():
+            return "Computing slices"
+        if self.result is None:
+            return "No result loaded"
+        if not self.stim.planes:
+            return "No slice planes, add one on the Planes tab"
+        return "No slices for this result, press Compute slices"
 
     def slice_scale(self):
         # how the slices are drawn: log or linear, and the range
@@ -2391,14 +2912,18 @@ class MainWindow(QMainWindow):
         return tms and self.ui.sliceOutside.isChecked()
 
     def fill_slice_planes(self):
-        # one entry per computed slice, then All
+        # one entry per computed slice, then All. the chosen plane stays if
+        # it is still there
         combo = self.ui.slicePlane
+        chosen = combo.currentText()
         combo.blockSignals(True)
         combo.clear()
+        combo.setPlaceholderText("Computing" if self.slices_computing() else "")
         if self.slices:
             combo.addItems([p.name() for p in self.slices["planes"]])
             combo.addItem("All")
-            combo.setCurrentIndex(combo.count() - 1)
+            index = combo.findText(chosen)
+            combo.setCurrentIndex(index if index >= 0 else combo.count() - 1)
         combo.blockSignals(False)
         self.set_slice_range()
 
@@ -2408,11 +2933,12 @@ class MainWindow(QMainWindow):
             return None
         try:
             data = load_slices(path)
-        except (OSError, KeyError, ValueError) as error:
+        except (OSError, KeyError, ValueError, EOFError, zipfile.BadZipFile) as error:
+            # a slices job cancelled while writing leaves a cut off file
             self.statusBar().showMessage(f"Could not read {path}: {error}", 5000)
             return None
-        # slices of an older run in the same folder
-        if data["created"] != self.result.info.get("created", ""):
+        # slices of an older run in the same folder, or of a run without planes
+        if data["created"] != self.result.info.get("created", "") or not data["slices"]:
             return None
         return data
 
@@ -2428,6 +2954,10 @@ class MainWindow(QMainWindow):
     def update_slice_info(self):
         if self.result is None:
             text = ""
+        elif self.slices_computing():
+            text = "Computing slices"
+        elif self.slices is None and not self.stim.planes:
+            text = "No slice planes, add one on the Planes tab"
         elif self.slices is None:
             text = "Not computed for this result"
         elif not same_planes(self.slices["planes"], self.stim.planes):
@@ -2447,18 +2977,58 @@ class MainWindow(QMainWindow):
         for plane in self.stim.planes:
             point = [1000 * v for v in plane.point]
             args += ["--plane", ",".join(repr(v) for v in (*plane.normal, *point))]
-        self.set_slice_info("Computing slices")
-        self.set_running(True)
-        self.runner.start(args, self.result_dir, job="slices")
+        self.start_slices(args)
 
-    def slices_finished(self, ok):
-        if ok and self.result is not None:
+    def slices_after_run(self):
+        # without --plane the job takes the planes from the run's setup
+        try:
+            planes = Scene.load(self.result_dir / "setup.json").planes
+        except (OSError, ValueError, KeyError) as error:
+            self.solve_output(f"No slices computed, could not read the setup: {error}")
+            return
+        if not planes:
+            self.solve_output("No slice planes in the setup, no slices computed")
+            return
+        self.start_slices(["slices", self.result_dir])
+
+    def start_slices(self, args):
+        ui = self.ui
+        self.set_running(True)
+        ui.cancelButton.setEnabled(True)
+        bar = ui.progressBar
+        self.solve_stage = (ui.stageLabel.text(), bar.maximum(), bar.value())
+        ui.stageLabel.setText("Computing slices")
+        bar.setRange(0, 0)
+        self.runner.start(args, self.result_dir, job="slices")
+        self.show_slices_state()
+
+    def slices_computing(self):
+        # a slices job for the result on screen
+        runner = self.runner
+        return (
+            runner.running
+            and runner.job == "slices"
+            and runner.run_dir == self.result_dir
+        )
+
+    def slices_finished(self, ok, run_dir):
+        # another result is shown, it reads its slices when it comes back
+        if Path(run_dir) != self.result_dir:
+            return
+        if ok:
             self.slices = self.read_slices()
-            self.fill_slice_planes()
-            self.update_slice_info()
-            self.plots["slices"].refresh()
-        else:
-            self.set_slice_info("Slices failed, the log is in the Solve tab")
+        self.show_slices_state()
+        if not ok:
+            self.set_slice_info(
+                "Slices cancelled"
+                if self.runner.cancelled
+                else "Slices failed, the log is in the Solve tab"
+            )
+
+    def show_slices_state(self):
+        self.fill_slice_planes()
+        self.update_slice_info()
+        self.plots["slices"].refresh()
 
     def export_fields(self):
         if self.result is None:
@@ -2517,11 +3087,14 @@ class MainWindow(QMainWindow):
 
     def open_settings(self):
         skin = self.settings["skin"]
+        live_drag = self.settings["incident_live_drag"]
         if SettingsDialog(self.settings, self).exec() != QDialog.Accepted:
             return
         self.apply_theme()
         self.ui.outputDir.setText(self.output_dir())
         self.ui.computeSlices.setChecked(self.settings["slices"])
+        if self.settings["incident_live_drag"] != live_drag:
+            self.request_incident_field()
         new_skin = self.settings["skin"]
         if new_skin != skin and self.model is not None and new_skin in self.model.names:
             for combo in (
@@ -2550,6 +3123,11 @@ class MainWindow(QMainWindow):
 
     def run_dipole(self):
         QProcess.startDetached(sys.executable, ["-m", "bemfmm", "dipole"])
+
+    def set_camera_view(self):
+        dialog = CameraDialog(self.viewport.camera_settings(), self)
+        if dialog.exec() == QDialog.Accepted:
+            self.viewport.set_camera_settings(*dialog.values())
 
     def viewer_help(self):
         box = QMessageBox(self)
@@ -2581,6 +3159,8 @@ class MainWindow(QMainWindow):
             return
         for panel in self.plots.values():
             panel.dock()
+        self.incident_timer.stop()
+        self.stop_incident_worker()
         self.viewport.close()
         shutil.rmtree(self.temp_dir, ignore_errors=True)
         event.accept()

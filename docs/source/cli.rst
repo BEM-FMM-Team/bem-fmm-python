@@ -10,7 +10,7 @@ Everything the program does is one command, ``bemfmm`` (or
 ``tes``             solve TES for the electrodes in a setup, or the default montage
 ``slices``          E-field slices for a saved result
 ``show``            plot windows for a saved result
-``sphere``          three layer sphere in a uniform field, a check of the engine
+``sphere``          four-tissue sphere in a uniform field, a check of the engine
 ``project``         show, init or make a project
 ``export-matlab``   a tissue index as ``CombinedMesh.mat`` for the MATLAB scripts
 ``dipole``          primary field of a current dipole on a skull surface
@@ -62,7 +62,7 @@ Options shared by ``tms`` and ``tes``:
     Tissue the electrodes are imprinted on. Defaults to the Place on surface
     stored in the setup, then to the project's skin, then to ``skin``.
 ``--num-neighbors-p``
-    Facets integrated exactly for the potential on the electrodes, 512 by
+    Facets integrated exactly for the potential on the electrodes, 16 by
     default.
 
 After a solve ``tes`` prints a table of the set and solved voltage and the

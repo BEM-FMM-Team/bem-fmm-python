@@ -79,8 +79,10 @@ def progress_printer(enabled):
     if not enabled:
         return None
 
-    def progress(stage, done, total):
-        print(f"@progress {stage} {done} {total}", flush=True)
+    def progress(stage, done, total, residual=None):
+        # float first, the repr of a numpy float is np.float64(...)
+        extra = "" if residual is None else f" {float(residual)!r}"
+        print(f"@progress {stage} {done} {total}{extra}", flush=True)
 
     return progress
 
@@ -114,6 +116,7 @@ def write_slices(result, output_dir, planes, coils=(), progress=None):
         slices,
         result.tissues,
         result.info.get("created", ""),
+        result.info.get("tissue_colors", {}),
     )
     print(f"Saved slices to {path} in {perf_counter() - start:.1f}s")
     return slices
@@ -165,9 +168,9 @@ def tms(
         None, help="Project folder, for its model and runs folder"
     ),
     tissue_index: Optional[str] = None,
-    num_neighbors: int = 4,
-    iter: int = 20,  # for best results, set to 50
-    relres: float = 1e-4,  # for best results, set to 1e-6
+    num_neighbors: int = 32,
+    iter: int = 80,
+    relres: float = 1e-6,
     weight: float = 0.5,
     output_dir: Optional[str] = None,
     save_format: SaveFormat = "none",
@@ -181,15 +184,17 @@ def tms(
     if plot:
         softgl.setup()
     from bemfmm.coils import default_coil
-    from bemfmm.model import HeadModel
     from bemfmm.plot.results import show_tms
+    from bemfmm.project import Project
     from bemfmm.scene import Scene
     from bemfmm.solvers.tms import TMSOptions, solve
 
     project = load_project(project)
     setup = resolve_setup(setup, project)
     scene = Scene.load(setup) if setup else None
-    model = HeadModel.load(resolve_index(tissue_index, scene, project))
+    index_path = resolve_index(tissue_index, scene, project)
+    model_project = Project.for_index(index_path)
+    model = model_project.model(index_path=index_path)
 
     if scene is None:
         coils, planes = [default_coil()], None
@@ -205,6 +210,7 @@ def tms(
         TMSOptions(num_neighbors, iter, relres, weight),
         progress_printer(progress),
     )
+    result.info["tissue_colors"] = model_project.tissue_colors
     print(f"Solved in {perf_counter() - start:.1f}s")
 
     output_dir = run_output(output_dir, project, "tms")
@@ -233,9 +239,9 @@ def tes(
     skin: Optional[str] = typer.Option(
         None, help="Tissue the electrodes sit on, from the setup, project or skin"
     ),
-    num_neighbors: int = 4,
-    num_neighbors_p: int = 512,
-    iter: int = 50,
+    num_neighbors: int = 32,
+    num_neighbors_p: int = 16,
+    iter: int = 80,
     relres: float = 1e-6,
     weight: float = 0.5,
     output_dir: Optional[str] = None,
@@ -250,8 +256,8 @@ def tes(
     if plot:
         softgl.setup()
     from bemfmm.electrode import montage_problem
-    from bemfmm.model import HeadModel
     from bemfmm.plot.results import show_tdcs
+    from bemfmm.project import Project
     from bemfmm.scene import Scene
     from bemfmm.solvers.tdcs import TDCSOptions, default_electrodes, solve
 
@@ -269,8 +275,15 @@ def tes(
         typer.echo(f"error: {problem}", err=True)
         raise typer.Exit(1)
 
-    model = HeadModel.load(resolve_index(tissue_index, scene, project))
-    skin = skin or (scene.skin if scene else "") or (project and project.skin)
+    index_path = resolve_index(tissue_index, scene, project)
+    model_project = Project.for_index(index_path)
+    model = model_project.model(index_path=index_path)
+    skin = (
+        skin
+        or (scene.skin if scene else "")
+        or (project and project.skin)
+        or model_project.skin
+    )
     skin = skin or "skin"
 
     start = perf_counter()
@@ -280,6 +293,7 @@ def tes(
         TDCSOptions(num_neighbors, num_neighbors_p, iter, relres, weight, skin),
         progress_printer(progress),
     )
+    result.info["tissue_colors"] = model_project.tissue_colors
     print(f"Solved in {perf_counter() - start:.1f}s")
 
     info = result.info
@@ -316,7 +330,7 @@ def sphere(
     plot: bool = True,
     progress: bool = typer.Option(False, hidden=True),
 ):
-    """Three layer sphere in a uniform field, a check of the charge engine."""
+    """Four-tissue sphere in a uniform field, a check of the charge engine."""
     if plot:
         softgl.setup()
     from bemfmm.model import HeadModel, sphere_index
@@ -440,9 +454,10 @@ def export_matlab(
 ):
     """Write a tissue index as CombinedMesh.mat for the matlab scripts."""
     from bemfmm.export import export_matlab as export
-    from bemfmm.model import HeadModel
+    from bemfmm.project import Project
 
-    model = HeadModel.load(resolve_index(tissue_index, None, load_project(project)))
+    index_path = resolve_index(tissue_index, None, load_project(project))
+    model = Project.for_index(index_path).model(index_path=index_path)
     export(model, out)
     print(f"Saved {out}")
 

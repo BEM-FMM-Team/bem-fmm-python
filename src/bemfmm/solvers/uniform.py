@@ -89,7 +89,7 @@ def solve(
         b,
         options.relres,
         options.iter,
-        callback=lambda j, r: report(progress, "solve", j, options.iter),
+        callback=lambda j, r: report(progress, "solve", j, options.iter, r),
     )
     check_solution(c, resvec)
     timings["solve"] = perf_counter() - start

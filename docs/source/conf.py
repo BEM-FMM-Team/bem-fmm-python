@@ -10,6 +10,8 @@ extensions = [
 ]
 
 html_theme = "alabaster"
+html_logo = "../../src/bemfmm/assets/icon.png"
+html_favicon = "../../src/bemfmm/assets/icon.png"
 
 
 ROOT = Path(__file__).resolve().parents[2]

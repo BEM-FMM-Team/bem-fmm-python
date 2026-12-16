@@ -4,7 +4,7 @@ from time import perf_counter
 import numpy as np
 
 from bemfmm.charge import (
-    inc_field_electric,
+    coil_incident_field,
     surface_field_electric_subdiv,
     surface_field_lhs,
 )
@@ -26,9 +26,9 @@ from .common import (
 
 @dataclass
 class TMSOptions:
-    num_neighbors: int = 4
-    iter: int = 20  # for best results, set to 50
-    relres: float = 1e-4  # for best results, set to 1e-6
+    num_neighbors: int = 32
+    iter: int = 80
+    relres: float = 1e-6
     weight: float = 0.5
     gauss: int = 25
 
@@ -42,20 +42,9 @@ def neighbor_ints(model: HeadModel, num_neighbors: int, gauss: int = 25):
 
 
 def coil_rhs(model: HeadModel, coils):
-    # incident field of every coil at the facet centers and the rhs it drives
-    P, t, normals, contrast = model.P, model.t, model.normals, model.contrast
-
-    rhs_b: list[np.ndarray] = []
-    rhs_Einc: list[np.ndarray] = []
-    for coil in coils:
-        EincP = inc_field_electric(coil, P, coil.dIdt, prec=1e-1)
-        Einc = 1 / 3 * (EincP[t[:, 0], :] + EincP[t[:, 1], :] + EincP[t[:, 2], :])
-        b = 2 * contrast * np.sum((normals * Einc), 1)
-
-        rhs_Einc.append(Einc)
-        rhs_b.append(b)
-
-    return sum(rhs_b), sum(rhs_Einc)
+    fields = [coil_incident_field(model.P, model.t, [coil]) for coil in coils]
+    rhs = [2 * model.contrast * np.sum(model.normals * E, axis=1) for E in fields]
+    return sum(rhs), sum(fields)
 
 
 def lowpass(c, area, tneighbor):
@@ -96,7 +85,7 @@ def charge_engine(
         relres,
         iter,
         x0=b * 8,
-        callback=lambda j, r: report(progress, "solve", j, iter),
+        callback=lambda j, r: report(progress, "solve", j, iter, r),
     )
     check_solution(c, resvec)
 

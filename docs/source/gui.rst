@@ -17,7 +17,7 @@ Projects
 
 The program works in a project: a folder with a head model, its setups and its
 runs (see :doc:`files`). At start it asks which one to open: the bundled
-default head and three layer sphere, the recent projects (the last one
+default head and four-layer sphere, the recent projects (the last one
 selected), **Open folder...** for any other and **New from surfaces...** to
 make one. Untick **Ask at startup** to open the last project directly, File >
 Open project brings the dialog back. ``--project``, ``--tissue-index`` and
@@ -67,20 +67,35 @@ Opens a tissue index and shows it as a table:
 **Add** reads more surfaces, named after their files and with the default
 conductivity when the name is in the list (see :doc:`files`, ``scalp.stl``
 gets 0.465 S/m), else 0.3 S/m. **Remove** deletes the selected row (whatever
-was inside it moves to its outside). **Defaults** sets every tissue in the list
-to its default conductivity, the status bar names the ones not in it. **Apply** checks the table and reloads the
-model with it, **Save as** writes it to a new tissue index. A run with applied
-but unsaved edits writes the edited index into the run folder, so the run can
-always be repeated.
+was inside it moves to its outside). **Defaults** sets every tissue to its
+project-specific value for shared-interface models, or the global default
+conductivity otherwise; the status bar names unknown tissues. **Apply** checks
+the table and reloads the model with it, **Save as** writes it to a new tissue
+index. A run with applied but unsaved edits writes the edited index into the
+run folder, so the run can always be repeated.
 
 While the Model tab is open, Undo and Redo step through the table edits. Undoing
 back to the loaded model clears the edited state, so Apply is not needed.
+Project mesh processing options are stored in ``project.yaml``. For example,
+``smooth_nonmanifold: true`` enables the prototype-style Taubin smoothing
+reported in the Model tab; it is off by default.
 
 When another model is loaded, electrodes are moved onto its surface (one undo
 step). Coils keep their pose, and a message lists every coil whose height above
 its surface changed by more than 5 mm.
 
 **Display** turns tissues on and off in the 3D view and sets their opacity.
+For models with shared interfaces, the outside value is used only when a facet
+has no matching neighboring tissue surface; shared-face conductivities come
+from the two tissue entries.
+
+Choose **View > Show normal orientation** to color faces by the sign of their
+normal dotted with the radial direction from the origin. Outward faces are
+light orange and inward faces are pink. Use **Display** to show one shell at a
+time when inspecting nested models.
+
+Choose **View > Show triangle edges** to overlay each visible surface's
+triangle edges. It can be combined with the normal-orientation colors.
 
 Coils tab (TMS)
 ---------------
@@ -113,6 +128,26 @@ Backspace) removes the selected one while this tab is open or after a click in
 the 3D view. Clicking a coil in the 3D view selects it, clicking empty
 space in the view or the list, or pressing Esc, clears the selection.
 
+**Tissue display...** opens a resizable window to choose the surfaces shown in
+the 3D view and their opacity. It can stay open while placing coils, and its
+controls mirror **Display** on the Model tab. Lower the opacity of an outer
+tissue or hide it to see an inner one. These controls do not change the Place
+on or Align to surfaces: coil placement and automatic orientation remain on
+the configured surfaces, even when those surfaces are hidden.
+
+**Show incident E-field** previews the magnitude of the combined primary
+electric field of all placed coils on the visible tissue surfaces, in V/m.
+It updates after a coil is released by default, or while dragging if enabled in
+Settings, without running GMRES. Other coil and tissue changes update the
+preview when made. Updates run in the background; the previous preview remains
+visible while a new one is being calculated. The field is averaged over each
+triangle's vertices, as in the TMS solver. This is the coil field alone, not the total
+field after the head's response. A displayed solution takes precedence over
+the preview. **Colormap** changes its colors without recalculating the field;
+the color range uses the 0.5th to 99.5th percentiles over the visible surfaces.
+The field is computed once for the whole model, so it matches the solver's
+incident field, and showing or hiding tissues does not recalculate it.
+
 **Selected coil**
 
 - **Position** (mm) and **Rotation** (degrees, x y z) of the coil center
@@ -125,7 +160,8 @@ space in the view or the list, or pressing Esc, clears the selection.
 - **Flip**: turns the coil over
 - **Dragging**: press on the coil in the 3D view, move the mouse and release.
   The coil follows the Place on surface under the mouse, the same way Aim at
-  and Auto orient place it
+  and Auto orient place it. Its axis stays on the same inward- or outward-facing
+  side of the placement surface, including when it has been flipped
 - **Aim at**: pick a tissue, press **Pick target**, click a point on that
   tissue and press **Place coil**. The coil goes the set distance above the
   Place on surface, oriented as described under Align to. Selecting another
@@ -138,11 +174,29 @@ Electrodes tab (TES)
   enters and leaves the head. It assumes the skin tissue (``skin``, or the name
   set in Settings) and can be changed to any tissue. Changing it moves the
   existing electrodes onto the new surface.
-- **Add electrode** adds a disk electrode. New ones alternate between +1 V
-  and -1 V. The 3D view draws the skin facets the solver will imprint for it,
+- **Add electrode** waits for a click on the placement surface, then adds a
+  circle electrode there; press **Esc** to cancel. New ones alternate between
+  +1 V and -1 V. Select an electrode's **Footprint** from the built-in shapes
+  (including heart and star) or saved custom polygons. **Design...** opens a
+  separate polygon editor; custom shapes are saved to the user's personal
+  library and are available in later setups. Self-intersecting outlines are
+  rejected. The 3D view draws the skin facets the solver will imprint for it,
   so on curved or folded skin it shows the exact patch that carries current.
-- **Selected electrode**: position (snapped to the surface), radius in mm and
-  voltage. Drag it in the 3D view like a coil.
+- **Selected electrode**: position (snapped to the surface), footprint scale
+  radius in mm, independent **Scale X (%)** and **Scale Y (%)**, in-plane
+  **Rotation (deg)** and voltage.
+  The radius control applies to built-in presets; custom polygon dimensions
+  come from the designer. Scale and rotation are always available outside the
+  designer. Drag the electrode in the 3D view like a coil.
+
+The separate polygon designer creates regular polygons with 3-64 sides. Set
+width and height in millimetres, and optionally round the corners with a
+specified radius. The custom shape's dimensions are scaled and rotated by the
+selected-electrode controls in the main window, where different X and Y scales
+can also turn a circle into an ellipse. New shapes default to a
+width and height equal to 10% of the smallest active-surface span, clamped to
+5-10 mm. Designer dimensions in millimetres are converted to the model's
+metre-based coordinates for preview and solving.
 
 A run needs at least two electrodes at different voltages, the current enters
 through some and leaves through the others. The Solve tab says what is missing
@@ -189,22 +243,21 @@ Solver settings:
   ========= ========================== ==================================
   Preset    TMS                        TES
   ========= ========================== ==================================
-  Default   4, 20 iterations, 1e-4     4, 512, 50 iterations, 1e-6
-  Accurate  64, 50 iterations, 1e-6    64, 512, 50 iterations, 1e-6
-  Fast      4, 20 iterations, 1e-3     4, 32, 20 iterations, 1e-3
+  Default   32, 80 iterations, 1e-6    32, 16, 80 iterations, 1e-6
+  Accurate  128, 80 iterations, 1e-6   128, 64, 80 iterations, 1e-6
+  Fast      16, 80 iterations, 1e-6    16, 4, 80 iterations, 1e-6
   ========= ========================== ==================================
 
   The numbers are the neighbor integrals, the potential integrals (TES),
   the max iterations and the tolerance. Default is what the command line
   uses, Fast is for benchmarking and quick checks. Changing any of them
   shows **Custom**.
-- **Neighbor integrals**: nearest facets integrated exactly for the E-field (4)
+- **Neighbor integrals**: nearest facets integrated exactly for the E-field (32)
 - **Potential integrals**: TES only, nearest facets integrated exactly for the
-  potential on the electrodes (512)
+  potential on the electrodes (16)
 - **Max iterations** and **Tolerance**: when GMRES stops. The defaults are
-  20 and 1e-4 for TMS, 50 and 1e-6 for TES. Each mode keeps its own
-  settings while switching. Tolerance is typed and shown in
-  scientific notation (``1e-6``, ``2.5e-7``), the arrows step by a factor of
+  80 and 1e-6. Each mode keeps its own settings while switching. Tolerance
+  is typed and shown in scientific notation (``1e-6``, ``2.5e-7``), the arrows step by a factor of
   ten
 
 Output:
@@ -213,7 +266,10 @@ Output:
   unless the project is read only
 - **Also export** writes the ticked quantities as ``mat``, ``npz``, ``csv`` or
   ``pkl`` files next to the result
-- **Compute E-field slices** also computes the slices after the solve
+- **Compute E-field slices** computes the slices once the solve is done. The
+  result shows first, and the Slices view and the Solve tab say the slices are
+  computing until they are in. **Cancel** stops them and keeps the result.
+  Without slice planes in the setup no slices are computed
 
 The solver runs in a separate process, so the window stays responsive and a
 crash in the solver cannot close it. **Cancel** stops the run.
@@ -261,6 +317,7 @@ The tabs on the right:
 - **3D view**: the model, coils, electrodes and a quantity on a tissue.
   **Snapshot** in the toolbar (File > Save 3D view image) saves it as an image.
 - **Convergence**: relative residual per GMRES iteration, with the tolerance.
+  It fills in while the solver runs.
 - **Slices**: the total E-field on the slice planes with the tissue outlines,
   one plane or all of them. **Compute slices** computes them for the planes set
   in the Planes tab, when the run did not or after the planes were changed.
@@ -303,6 +360,14 @@ The Top, Bottom, Front, Back, Left, Right and Reset buttons in the toolbar set
 the camera. Top/Bottom look from +Z/-Z, Front/Back from +Y/-Y, and Right/Left
 from +X/-X.
 
+In **View > Set camera view...**, enter azimuth and altitude in degrees and
+zoom relative to the most recent Reset view (1x). Azimuth runs from +X toward
++Y; altitude is measured above the XY plane. **View > Show camera values**
+displays the current values in the 3D view as the camera moves. Applying values
+keeps the current pan but resets camera roll; restore the same pan separately
+when reproducing a view. Resetting the view or loading a different model
+establishes a new zoom reference.
+
 Setups
 ------
 
@@ -335,11 +400,13 @@ Edit > Settings (Ctrl+,):
   tissue is not in their model. ``skin`` unless your models call it something
   else.
 - **Start in**: the last used mode, TMS or TES.
+- **Update while dragging coils**: update the incident-field preview during a
+  drag. Off by default, so it updates after release instead.
 - **Output folder**: where runs on read only projects go, ``__output__`` in
   the working folder when empty.
 - **Compute E-field slices after each run**: the default for the checkbox in
-  the Solve tab. The slices add from a few seconds (sphere) to about a minute
-  (full head) to a run.
+  the Solve tab. The slices take from a few seconds (sphere) to about a minute
+  (full head) after the result shows.
 
 Remote desktops
 ---------------

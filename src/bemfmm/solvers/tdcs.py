@@ -15,12 +15,14 @@ from bemfmm.charge import (
     surface_field_lhs_v,
 )
 from bemfmm.electrode import Electrode, montage_problem
+from bemfmm.electrode_shapes import builtin_shapes, shape_outline
 from bemfmm.fgmres import fgmres
 from bemfmm.lib import cache
 from bemfmm.mesh import (
     mesh_areas,
     mesh_fix,
     mesh_imprint,
+    mesh_imprint_footprints,
     mesh_reorient,
     mesh_tricenter,
 )
@@ -38,9 +40,9 @@ from .common import (
 
 @dataclass
 class TDCSOptions:
-    num_neighbors: int = 512
-    num_neighbors_p: int = 512
-    iter: int = 50
+    num_neighbors: int = 32
+    num_neighbors_p: int = 16
+    iter: int = 80
     relres: float = 1e-6
     weight: float = 0.5
     skin: str = "skin"
@@ -65,7 +67,17 @@ def default_electrodes():
 
 
 def imprint_electrodes(
-    P, t, normals, condin, condout, interface, skin_idx, centers, radii
+    P,
+    t,
+    normals,
+    condin,
+    condout,
+    interface,
+    skin_idx,
+    centers,
+    radii,
+    outlines=None,
+    circular=None,
 ):
     """
     Imprints the electrodes into the skin and puts the new skin back into the
@@ -75,9 +87,11 @@ def imprint_electrodes(
     GNP 2026
     SP 2026
     """
-    skin = interface[:, 0] == skin_idx
+    skin = (interface[:, 0] == skin_idx) & (interface[:, 1] == skin_idx)
+    if not skin.any():
+        raise ValueError(f"Skin tissue {skin_idx} has no facets exposed to FreeSpace")
 
-    # skin sub mesh with compact vertices
+    # Only air-facing skin facets are replaced; shared internal faces stay put.
     used, ts = np.unique(t[skin], return_inverse=True)
     ts = ts.reshape(-1, 3)
     Ps = P[used]
@@ -90,9 +104,21 @@ def imprint_electrodes(
     d = cdist(centers, centers_s)
     ix = np.argmax(d <= d.min(axis=1, keepdims=True) * (1 + 1e-9), axis=1)
     elec_cen = centers_s[ix]
+    elec_normals = ns[ix]
+    legacy_circular = outlines is None
+    if outlines is None:
+        circle = shape_outline(builtin_shapes()["Circle"])
+        outlines = [radius * circle for radius in radii]
+    if circular is None:
+        circular = np.full(len(radii), legacy_circular)
 
     start = perf_counter()
-    Pe, te, ne, indicator = mesh_imprint(Ps, ts, ns, elec_cen, radii)
+    if np.all(circular):
+        Pe, te, ne, indicator = mesh_imprint(Ps, ts, ns, elec_cen, radii)
+    else:
+        Pe, te, ne, indicator = mesh_imprint_footprints(
+            Ps, ts, ns, elec_cen, elec_normals, outlines
+        )
     print(f"Imprinting: {perf_counter() - start:.3f}s")
 
     order = np.concatenate(
@@ -106,7 +132,8 @@ def imprint_electrodes(
     for m in range(len(radii)):
         if not np.any(indicator == m + 1):
             raise RuntimeError(
-                f"Electrode {m} has no facets, its radius is too small for the skin mesh"
+                f"Electrode {m + 1} has no facets; its footprint does not intersect "
+                "the skin mesh"
             )
 
     Ne = te.shape[0]
@@ -220,7 +247,7 @@ def charge_engine(
         relres,
         iter,
         x0=b,
-        callback=lambda j, r: report(progress, "solve", j, iter),
+        callback=lambda j, r: report(progress, "solve", j, iter, r),
     )
     check_solution(c, resvec)
 
@@ -249,7 +276,9 @@ def solve(
 
     names = [e.name for e in electrodes]
     centers = np.array([e.center for e in electrodes], dtype=float)
-    radii = np.array([e.radius for e in electrodes], dtype=float)
+    radii = np.array([e.effective_radius for e in electrodes], dtype=float)
+    outlines = [e.outline for e in electrodes]
+    circular = [e.is_circle for e in electrodes]
     voltages = np.array([e.voltage for e in electrodes], dtype=float)
 
     start = perf_counter()
@@ -264,6 +293,8 @@ def solve(
         model.tissue_id(options.skin),
         centers,
         radii,
+        outlines,
+        circular,
     )
     timings["imprint"] = perf_counter() - start
 

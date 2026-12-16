@@ -20,6 +20,7 @@ dependencies = [
     "numpy==2.4.4",
     "vedo==2026.6.1",
     "scipy==1.17.1",
+    "shapely==2.2.0",
     "matplotlib",
     "joblib==1.5.3",
     "scikit-learn==1.9.0",
@@ -32,10 +33,9 @@ dependencies = [
     "pyyaml==6.0.3",
     "typer==0.27.0",
     # These come from our index
-    # fmm3dpyfast bundles its own libomp, and with cbemfmm's in the same
-    # process cbemfmm's openmp loops crash or hang on macos
-    'fmm3dpy ;     platform_system == "Darwin"',
-    'fmm3dpyfast ; platform_system != "Darwin"',
+    # on macos the two bundle the same libomp under one install id, so the
+    # process loads it once (tests/test_openmp.py)
+    "fmm3dpyfast",
 
     "cbemfmm",
 ]
@@ -63,6 +63,8 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 pythonpath = ["src"]
+# ci runs -m "not slow", scripts/turing.sbatch runs everything
+markers = ["slow: solves on the sphere, minutes each"]
 
 [tool.uv]
 index-url = "https://bem-fmm-team.github.io/simple-index/simple/"
