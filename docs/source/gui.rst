@@ -69,11 +69,15 @@ mode used last, which Settings can change.
 Model tab
 ---------
 
-Opens a tissue index and shows it as a table:
+Opens a tissue index and shows it as a table. **Project details** expands the
+project and tissue-index controls. The Model panel scrolls when space is limited.
+**Edit > Model > Tissues...** opens the same editor in a larger window; edits
+remain staged when the window is closed.
 
 - **Tissue**: the name, double click to rename it. Other rows that point at it
   follow the new name.
-- **S/m**: conductivity inside the surface.
+- **S/m**: conductivity inside the surface. Type values directly; scrolling
+  and arrow keys do not change them.
 - **Outside**: the tissue just outside the surface, ``FreeSpace`` for air.
 - **Mesh file**: the surface mesh (``.stl``, ``.obj``, ``.ply`` or ``.vtk``, in mm).
 
@@ -86,9 +90,12 @@ project conductivities do not change unless edited or reset with **Defaults**.
 **Apply** checks
 the table and reloads the model with it, **Save as** writes it to a new tissue
 index. A run with applied but unsaved edits writes the edited index into the
-run folder, so the run can always be repeated.
+run folder, so the run can always be repeated. Until **Apply** is pressed,
+display controls continue to show the applied model, including any tissues
+staged for removal. **Apply** is highlighted while edits are pending; Undo
+reverts staged edits.
 
-While the Model tab is open, Undo and Redo step through the table edits. Undoing
+While the Model tab or the tissue editor is open, Undo and Redo step through the table edits. Undoing
 back to the loaded model clears the edited state, so Apply is not needed.
 Project mesh processing options are stored in ``project.yaml``.
 

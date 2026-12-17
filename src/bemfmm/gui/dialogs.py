@@ -54,6 +54,12 @@ class TissueDisplayDialog(QDialog):
         label = QLabel("Select visible tissues and adjust their opacity.")
         label.setWordWrap(True)
         layout.addWidget(label)
+        self.pending_label = QLabel(
+            "Display shows the applied model. Press Apply in the Model tab to update it."
+        )
+        self.pending_label.setWordWrap(True)
+        self.pending_label.hide()
+        layout.addWidget(self.pending_label)
         group_row = QHBoxLayout()
         self.group_combo = QComboBox()
         group_row.addWidget(self.group_combo)
@@ -76,6 +82,9 @@ class TissueDisplayDialog(QDialog):
         layout.addWidget(buttons)
         self.controls = {}
         self.tissue_count = 0
+
+    def set_pending(self, pending):
+        self.pending_label.setVisible(pending)
 
     def set_groups(self, groups):
         selected = (

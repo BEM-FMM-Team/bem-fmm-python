@@ -76,6 +76,7 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -113,6 +114,8 @@ class Ui_MainWindow(object):
         self.actionMoveMeshes.setObjectName("actionMoveMeshes")
         self.actionTissueGroups = QAction(MainWindow)
         self.actionTissueGroups.setObjectName("actionTissueGroups")
+        self.actionEditTissues = QAction(MainWindow)
+        self.actionEditTissues.setObjectName("actionEditTissues")
         self.actionOpenResult = QAction(MainWindow)
         self.actionOpenResult.setObjectName("actionOpenResult")
         self.actionExportFields = QAction(MainWindow)
@@ -190,10 +193,41 @@ class Ui_MainWindow(object):
         self.sideTabs.setDocumentMode(True)
         self.modelTab = QWidget()
         self.modelTab.setObjectName("modelTab")
-        self.modelLayout = QVBoxLayout(self.modelTab)
+        self.modelPageLayout = QVBoxLayout(self.modelTab)
+        self.modelPageLayout.setObjectName("modelPageLayout")
+        self.modelPageLayout.setContentsMargins(0, 0, 0, 0)
+        self.modelScroll = QScrollArea(self.modelTab)
+        self.modelScroll.setObjectName("modelScroll")
+        self.modelScroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.modelScroll.setWidgetResizable(True)
+        self.modelContents = QWidget()
+        self.modelContents.setObjectName("modelContents")
+        self.modelLayout = QVBoxLayout(self.modelContents)
         self.modelLayout.setObjectName("modelLayout")
-        self.projectGroup = QGroupBox(self.modelTab)
+        self.compactProjectRow = QHBoxLayout()
+        self.compactProjectRow.setObjectName("compactProjectRow")
+        self.compactProjectName = QLabel(self.modelContents)
+        self.compactProjectName.setObjectName("compactProjectName")
+        self.compactProjectName.setTextFormat(Qt.TextFormat.PlainText)
+        self.compactProjectName.setWordWrap(True)
+
+        self.compactProjectRow.addWidget(self.compactProjectName)
+
+        self.projectDetailsButton = QToolButton(self.modelContents)
+        self.projectDetailsButton.setObjectName("projectDetailsButton")
+        self.projectDetailsButton.setCheckable(True)
+        self.projectDetailsButton.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        )
+        self.projectDetailsButton.setArrowType(Qt.ArrowType.RightArrow)
+
+        self.compactProjectRow.addWidget(self.projectDetailsButton)
+
+        self.modelLayout.addLayout(self.compactProjectRow)
+
+        self.projectGroup = QGroupBox(self.modelContents)
         self.projectGroup.setObjectName("projectGroup")
+        self.projectGroup.setVisible(False)
         self.projectLayout = QVBoxLayout(self.projectGroup)
         self.projectLayout.setObjectName("projectLayout")
         self.projectName = QLabel(self.projectGroup)
@@ -263,8 +297,9 @@ class Ui_MainWindow(object):
 
         self.modelLayout.addWidget(self.projectGroup)
 
-        self.indexGroup = QGroupBox(self.modelTab)
+        self.indexGroup = QGroupBox(self.modelContents)
         self.indexGroup.setObjectName("indexGroup")
+        self.indexGroup.setVisible(False)
         self.indexLayout = QGridLayout(self.indexGroup)
         self.indexLayout.setObjectName("indexLayout")
         self.indexPath = QLineEdit(self.indexGroup)
@@ -286,7 +321,7 @@ class Ui_MainWindow(object):
 
         self.modelLayout.addWidget(self.indexGroup)
 
-        self.tissueGroup = QGroupBox(self.modelTab)
+        self.tissueGroup = QGroupBox(self.modelContents)
         self.tissueGroup.setObjectName("tissueGroup")
         self.tissueLayout = QVBoxLayout(self.tissueGroup)
         self.tissueLayout.setObjectName("tissueLayout")
@@ -308,6 +343,7 @@ class Ui_MainWindow(object):
         __qtablewidgetitem3 = QTableWidgetItem()
         self.tissueTable.setHorizontalHeaderItem(3, __qtablewidgetitem3)
         self.tissueTable.setObjectName("tissueTable")
+        self.tissueTable.setMinimumSize(QSize(0, 160))
         self.tissueTable.setAlternatingRowColors(True)
         self.tissueTable.setSelectionMode(
             QAbstractItemView.SelectionMode.SingleSelection
@@ -320,50 +356,52 @@ class Ui_MainWindow(object):
 
         self.tissueLayout.addWidget(self.tissueTable)
 
-        self.tissueButtons = QHBoxLayout()
+        self.tissueButtons = QGridLayout()
         self.tissueButtons.setObjectName("tissueButtons")
         self.addTissueButton = QPushButton(self.tissueGroup)
         self.addTissueButton.setObjectName("addTissueButton")
 
-        self.tissueButtons.addWidget(self.addTissueButton)
+        self.tissueButtons.addWidget(self.addTissueButton, 0, 0, 1, 1)
 
         self.removeTissueButton = QPushButton(self.tissueGroup)
         self.removeTissueButton.setObjectName("removeTissueButton")
 
-        self.tissueButtons.addWidget(self.removeTissueButton)
+        self.tissueButtons.addWidget(self.removeTissueButton, 0, 1, 1, 1)
 
         self.defaultConductivityButton = QPushButton(self.tissueGroup)
         self.defaultConductivityButton.setObjectName("defaultConductivityButton")
 
-        self.tissueButtons.addWidget(self.defaultConductivityButton)
-
-        self.tissueButtonSpacer = QSpacerItem(
-            20, 10, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum
-        )
-
-        self.tissueButtons.addItem(self.tissueButtonSpacer)
+        self.tissueButtons.addWidget(self.defaultConductivityButton, 0, 2, 1, 1)
 
         self.saveIndexButton = QPushButton(self.tissueGroup)
         self.saveIndexButton.setObjectName("saveIndexButton")
 
-        self.tissueButtons.addWidget(self.saveIndexButton)
+        self.tissueButtons.addWidget(self.saveIndexButton, 1, 0, 1, 1)
 
         self.applyIndexButton = QPushButton(self.tissueGroup)
         self.applyIndexButton.setObjectName("applyIndexButton")
         self.applyIndexButton.setEnabled(False)
 
-        self.tissueButtons.addWidget(self.applyIndexButton)
+        self.tissueButtons.addWidget(self.applyIndexButton, 1, 1, 1, 1)
 
         self.tissueLayout.addLayout(self.tissueButtons)
 
         self.modelLayout.addWidget(self.tissueGroup)
 
-        self.displayGroup = QGroupBox(self.modelTab)
+        self.displayGroup = QGroupBox(self.modelContents)
         self.displayGroup.setObjectName("displayGroup")
         self.displayGroupLayout = QVBoxLayout(self.displayGroup)
         self.displayGroupLayout.setObjectName("displayGroupLayout")
+        self.displayPendingLabel = QLabel(self.displayGroup)
+        self.displayPendingLabel.setObjectName("displayPendingLabel")
+        self.displayPendingLabel.setVisible(False)
+        self.displayPendingLabel.setWordWrap(True)
+
+        self.displayGroupLayout.addWidget(self.displayPendingLabel)
+
         self.displayScroll = QScrollArea(self.displayGroup)
         self.displayScroll.setObjectName("displayScroll")
+        self.displayScroll.setMinimumSize(QSize(0, 130))
         self.displayScroll.setFrameShape(QFrame.Shape.NoFrame)
         self.displayScroll.setWidgetResizable(True)
         self.displayContents = QWidget()
@@ -375,6 +413,10 @@ class Ui_MainWindow(object):
         self.displayGroupLayout.addWidget(self.displayScroll)
 
         self.modelLayout.addWidget(self.displayGroup)
+
+        self.modelScroll.setWidget(self.modelContents)
+
+        self.modelPageLayout.addWidget(self.modelScroll)
 
         self.sideTabs.addTab(self.modelTab, "")
         self.stimulationTab = QWidget()
@@ -1794,6 +1836,7 @@ class Ui_MainWindow(object):
         self.menuEdit.addSeparator()
         self.menuEdit.addAction(self.actionSettings)
         self.menuEditModel.addAction(self.actionDeidentifySkin)
+        self.menuEditModel.addAction(self.actionEditTissues)
         self.menuEditModel.addAction(self.actionMoveMeshes)
         self.menuEditModel.addAction(self.actionTissueGroups)
         self.menuMode.addAction(self.actionModeTMS)
@@ -1925,6 +1968,9 @@ class Ui_MainWindow(object):
         # endif // QT_CONFIG(tooltip)
         self.actionTissueGroups.setText(
             QCoreApplication.translate("MainWindow", "Tissue groups...", None)
+        )
+        self.actionEditTissues.setText(
+            QCoreApplication.translate("MainWindow", "Tissues...", None)
         )
         self.actionOpenResult.setText(
             QCoreApplication.translate("MainWindow", "Open &result...", None)
@@ -2106,6 +2152,12 @@ class Ui_MainWindow(object):
             QCoreApplication.translate("MainWindow", "Ctrl+2", None)
         )
         # endif // QT_CONFIG(shortcut)
+        self.compactProjectName.setText(
+            QCoreApplication.translate("MainWindow", "Project", None)
+        )
+        self.projectDetailsButton.setText(
+            QCoreApplication.translate("MainWindow", "Project details", None)
+        )
         self.projectGroup.setTitle(
             QCoreApplication.translate("MainWindow", "Project", None)
         )
@@ -2233,6 +2285,13 @@ class Ui_MainWindow(object):
         )
         self.displayGroup.setTitle(
             QCoreApplication.translate("MainWindow", "Display", None)
+        )
+        self.displayPendingLabel.setText(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Display shows the applied model. Press Apply to update it.",
+                None,
+            )
         )
         self.sideTabs.setTabText(
             self.sideTabs.indexOf(self.modelTab),

@@ -70,6 +70,18 @@ QPushButton#runButton:disabled {
     background: $accent_disabled;
 }
 
+QPushButton#applyIndexButton:enabled {
+    background: $accent;
+    color: #ffffff;
+    border: none;
+    border-radius: 4px;
+    font-weight: 600;
+}
+
+QPushButton#applyIndexButton:enabled:hover {
+    background: $accent_hover;
+}
+
 QProgressBar {
     border: 1px solid $border;
     border-radius: 3px;

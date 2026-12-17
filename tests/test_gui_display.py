@@ -4,10 +4,13 @@ from unittest.mock import Mock
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QObject, QTimer, Qt
+from PySide6.QtCore import QObject, QPoint, QPointF, QTimer, Qt
+from PySide6.QtGui import QPalette, QWheelEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QDialog,
     QDialogButtonBox,
     QGridLayout,
     QMainWindow,
@@ -459,6 +462,211 @@ def test_mesh_transform_is_opened_from_edit_model_menu(app, monkeypatch, tmp_pat
     window.close()
 
 
+def test_staged_removal_and_apply_update_display_lists(app, monkeypatch, tmp_path):
+    from bemfmm.gui import theme
+    from bemfmm.project import copy_project, sphere_project
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = copy_project(sphere_project(), tmp_path / "sphere")
+    window = MainWindow(tissue_index=project.index_path, no_3d=True)
+    window.resize(1100, 900)
+    window.ui.sideTabs.setFixedWidth(400)
+    window.show()
+    app.processEvents()
+    table = window.ui.tissueTable
+
+    def remove_brain():
+        row = next(
+            i for i in range(table.rowCount()) if table.item(i, 0).text() == "brain"
+        )
+        table.selectRow(row)
+        window.ui.removeTissueButton.click()
+
+    assert window.ui.displayPendingLabel.isHidden()
+    assert not window.ui.applyIndexButton.isEnabled()
+    remove_brain()
+    window.show_tissue_display()
+    app.processEvents()
+    assert window.index_dirty
+    assert "brain" not in window.shells
+    assert "brain" in window.model.names and "brain" in window.display
+    assert "brain" in window.tissue_display_dialog.controls
+    assert not window.ui.displayPendingLabel.isHidden()
+    assert not window.tissue_display_dialog.pending_label.isHidden()
+    assert window.ui.applyIndexButton.isEnabled()
+
+    try:
+        for name in ("light", "dark"):
+            theme.apply(app, name)
+            app.processEvents()
+            assert (
+                window.ui.applyIndexButton.palette().color(QPalette.Button).name()
+                == theme.COLORS[name]["accent"]
+            )
+            for button in (
+                window.ui.addTissueButton,
+                window.ui.removeTissueButton,
+                window.ui.defaultConductivityButton,
+                window.ui.saveIndexButton,
+                window.ui.applyIndexButton,
+            ):
+                assert button.width() >= button.sizeHint().width()
+    finally:
+        theme.apply(app, window.theme)
+
+    window.undo_tissues(window.tissue_undo, window.tissue_redo)
+    assert not window.index_dirty
+    assert window.ui.displayPendingLabel.isHidden()
+    assert window.tissue_display_dialog.pending_label.isHidden()
+    assert not window.ui.applyIndexButton.isEnabled()
+    remove_brain()
+    window.ui.applyIndexButton.click()
+    app.processEvents()
+    assert "brain" not in window.model.names
+    assert "brain" not in window.display
+    assert "brain" not in window.tissue_display_dialog.controls
+    assert window.ui.displayPendingLabel.isHidden()
+    assert window.tissue_display_dialog.pending_label.isHidden()
+    assert (project.root / "brain.stl").is_file()
+    window.tissue_display_dialog.close()
+    window.close()
+
+
+def test_model_lists_have_room_and_project_details_expand(app, monkeypatch, tmp_path):
+    from bemfmm.project import copy_project, sphere_project
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = copy_project(sphere_project(), tmp_path / "sphere")
+    window = MainWindow(tissue_index=project.index_path, no_3d=True)
+    window.resize(1100, 720)
+    window.ui.sideTabs.setFixedWidth(400)
+    window.show()
+    app.processEvents()
+    ui = window.ui
+    assert ui.projectGroup.isHidden()
+    assert ui.indexGroup.isHidden()
+    assert ui.compactProjectName.text() == project.name
+    assert ui.tissueTable.viewport().height() >= 120
+    assert ui.displayScroll.viewport().height() >= 120
+    ui.projectDetailsButton.click()
+    app.processEvents()
+    assert not ui.projectGroup.isHidden()
+    assert not ui.indexGroup.isHidden()
+    ui.projectDetailsButton.click()
+    assert ui.projectGroup.isHidden()
+    window.close()
+
+
+def test_tissue_editor_shares_staged_edits_and_restores_table(
+    app, monkeypatch, tmp_path
+):
+    from bemfmm.project import copy_project, sphere_project
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = copy_project(sphere_project(), tmp_path / "sphere")
+    window = MainWindow(tissue_index=project.index_path, no_3d=True)
+    window.show()
+    app.processEvents()
+    ui = window.ui
+    table = ui.tissueTable
+    initial_count = table.rowCount()
+    observed = {}
+
+    def edit_in_dialog():
+        dialog = QApplication.activeModalWidget()
+        observed["dialog"] = isinstance(dialog, QDialog)
+        observed["table_height"] = table.viewport().height()
+        table.selectRow(0)
+        ui.removeTissueButton.click()
+        observed["removed"] = table.rowCount()
+        table.setFocus()
+        app.processEvents()
+        QTest.keyClick(table, Qt.Key_Z, Qt.ControlModifier)
+        observed["undone"] = table.rowCount()
+        QTest.keyClick(table, Qt.Key_Y, Qt.ControlModifier)
+        observed["redone"] = table.rowCount()
+        dialog.reject()
+
+    assert ui.actionEditTissues in ui.menuEditModel.actions()
+    ui.sideTabs.setCurrentWidget(ui.stimulationTab)
+    QTimer.singleShot(0, edit_in_dialog)
+    ui.actionEditTissues.trigger()
+    app.processEvents()
+    assert observed == {
+        "dialog": True,
+        "table_height": observed["table_height"],
+        "removed": initial_count - 1,
+        "undone": initial_count,
+        "redone": initial_count - 1,
+    }
+    assert observed["table_height"] >= 350
+    assert ui.sideTabs.currentWidget() is ui.modelTab
+    assert ui.modelLayout.indexOf(ui.tissueGroup) >= 0
+    assert not ui.tissueGroup.isHidden()
+    assert window.index_dirty
+    window.undo()
+    assert table.rowCount() == initial_count
+    assert not window.index_dirty
+
+    def apply_in_dialog():
+        dialog = QApplication.activeModalWidget()
+        row = next(
+            i for i in range(table.rowCount()) if table.item(i, 0).text() == "brain"
+        )
+        table.selectRow(row)
+        ui.removeTissueButton.click()
+        ui.applyIndexButton.click()
+        dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Close).click()
+
+    QTimer.singleShot(0, apply_in_dialog)
+    ui.actionEditTissues.trigger()
+    assert "brain" not in window.model.names
+    assert "brain" not in window.display
+    assert not window.index_dirty
+    assert ui.modelLayout.indexOf(ui.tissueGroup) >= 0
+    window.close()
+
+
+def test_conductivity_only_changes_by_typing(app, monkeypatch, tmp_path):
+    from bemfmm.project import copy_project, sphere_project
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = copy_project(sphere_project(), tmp_path / "sphere")
+    window = MainWindow(tissue_index=project.index_path, no_3d=True)
+    window.show()
+    app.processEvents()
+    table = window.ui.tissueTable
+    box = table.cellWidget(0, 1)
+    original = box.value()
+    for key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_PageUp, Qt.Key_PageDown):
+        QTest.keyClick(box, key)
+    row_count = table.rowCount()
+    table.setRowCount(30)
+    app.processEvents()
+    wheel = QWheelEvent(
+        QPointF(2, 2),
+        QPointF(box.mapToGlobal(QPoint(2, 2))),
+        QPoint(),
+        QPoint(0, -120),
+        Qt.NoButton,
+        Qt.NoModifier,
+        Qt.NoScrollPhase,
+        False,
+    )
+    QApplication.sendEvent(box, wheel)
+    assert box.value() == original
+    assert table.verticalScrollBar().value() > 0
+    table.setRowCount(row_count)
+    table.verticalScrollBar().setValue(0)
+    assert not window.index_dirty
+    box.lineEdit().selectAll()
+    QTest.keyClicks(box.lineEdit(), "0.1234")
+    QTest.keyClick(box.lineEdit(), Qt.Key_Return)
+    assert box.value() == pytest.approx(0.1234)
+    assert window.index_dirty
+    window.close()
+
+
 def test_charge_density_display_scale_uses_prefix_for_magnitude():
     scale, unit = charge_density_display_scale(np.array([-2e-10, 5e-10]))
 
@@ -754,6 +962,7 @@ def test_coil_tissue_controls_mirror_model_without_changing_placement(app):
         ui=SimpleNamespace(displayLayout=model_layout, coilDisplayButton=Mock()),
         model=SimpleNamespace(names=["skin", "brain"]),
         project=SimpleNamespace(tissue_groups={}),
+        index_dirty=False,
         tissue_display_dialog=dialog,
         apply_display=Mock(),
         apply_surface_styles=Mock(),

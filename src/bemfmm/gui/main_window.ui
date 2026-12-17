@@ -58,9 +58,59 @@
         <attribute name="title">
          <string>Model</string>
         </attribute>
-        <layout class="QVBoxLayout" name="modelLayout">
+        <layout class="QVBoxLayout" name="modelPageLayout">
+         <property name="leftMargin"><number>0</number></property>
+         <property name="topMargin"><number>0</number></property>
+         <property name="rightMargin"><number>0</number></property>
+         <property name="bottomMargin"><number>0</number></property>
+         <item>
+          <widget class="QScrollArea" name="modelScroll">
+           <property name="frameShape">
+            <enum>QFrame::Shape::NoFrame</enum>
+           </property>
+           <property name="widgetResizable">
+            <bool>true</bool>
+           </property>
+           <widget class="QWidget" name="modelContents">
+            <layout class="QVBoxLayout" name="modelLayout">
+         <item>
+          <layout class="QHBoxLayout" name="compactProjectRow">
+           <item>
+            <widget class="QLabel" name="compactProjectName">
+             <property name="text">
+              <string>Project</string>
+             </property>
+             <property name="textFormat">
+              <enum>Qt::TextFormat::PlainText</enum>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QToolButton" name="projectDetailsButton">
+             <property name="text">
+              <string>Project details</string>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="toolButtonStyle">
+              <enum>Qt::ToolButtonStyle::ToolButtonTextBesideIcon</enum>
+             </property>
+             <property name="arrowType">
+              <enum>Qt::ArrowType::RightArrow</enum>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
          <item>
           <widget class="QGroupBox" name="projectGroup">
+           <property name="visible">
+            <bool>false</bool>
+           </property>
            <property name="title">
             <string>Project</string>
            </property>
@@ -171,6 +221,9 @@
          </item>
          <item>
           <widget class="QGroupBox" name="indexGroup">
+           <property name="visible">
+            <bool>false</bool>
+           </property>
            <property name="title">
             <string>Tissue index</string>
            </property>
@@ -220,6 +273,12 @@
             </item>
             <item>
              <widget class="QTableWidget" name="tissueTable">
+              <property name="minimumSize">
+               <size>
+                <width>0</width>
+                <height>160</height>
+               </size>
+              </property>
               <property name="alternatingRowColors">
                <bool>true</bool>
               </property>
@@ -258,22 +317,22 @@
              </widget>
             </item>
             <item>
-             <layout class="QHBoxLayout" name="tissueButtons">
-              <item>
+             <layout class="QGridLayout" name="tissueButtons">
+              <item row="0" column="0">
                <widget class="QPushButton" name="addTissueButton">
                 <property name="text">
                  <string>Add...</string>
                 </property>
                </widget>
               </item>
-              <item>
+              <item row="0" column="1">
                <widget class="QPushButton" name="removeTissueButton">
                 <property name="text">
                  <string>Remove</string>
                 </property>
                </widget>
               </item>
-              <item>
+              <item row="0" column="2">
                <widget class="QPushButton" name="defaultConductivityButton">
                 <property name="toolTip">
                  <string>Set the conductivity of every tissue in the default list, by its name</string>
@@ -283,27 +342,14 @@
                 </property>
                </widget>
               </item>
-              <item>
-               <spacer name="tissueButtonSpacer">
-                <property name="orientation">
-                 <enum>Qt::Orientation::Horizontal</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>20</width>
-                  <height>10</height>
-                 </size>
-                </property>
-               </spacer>
-              </item>
-              <item>
+              <item row="1" column="0">
                <widget class="QPushButton" name="saveIndexButton">
                 <property name="text">
                  <string>Save as...</string>
                 </property>
                </widget>
               </item>
-              <item>
+              <item row="1" column="1">
                <widget class="QPushButton" name="applyIndexButton">
                 <property name="enabled">
                  <bool>false</bool>
@@ -328,7 +374,26 @@
            </property>
            <layout class="QVBoxLayout" name="displayGroupLayout">
             <item>
+             <widget class="QLabel" name="displayPendingLabel">
+              <property name="visible">
+               <bool>false</bool>
+              </property>
+              <property name="text">
+               <string>Display shows the applied model. Press Apply to update it.</string>
+              </property>
+              <property name="wordWrap">
+               <bool>true</bool>
+              </property>
+             </widget>
+            </item>
+            <item>
              <widget class="QScrollArea" name="displayScroll">
+              <property name="minimumSize">
+               <size>
+                <width>0</width>
+                <height>130</height>
+               </size>
+              </property>
               <property name="frameShape">
                <enum>QFrame::Shape::NoFrame</enum>
               </property>
@@ -341,6 +406,10 @@
              </widget>
             </item>
            </layout>
+          </widget>
+         </item>
+            </layout>
+           </widget>
           </widget>
          </item>
         </layout>
@@ -2261,6 +2330,7 @@
       <string>Model</string>
      </property>
      <addaction name="actionDeidentifySkin"/>
+     <addaction name="actionEditTissues"/>
      <addaction name="actionMoveMeshes"/>
      <addaction name="actionTissueGroups"/>
     </widget>
@@ -2436,6 +2506,11 @@
   <action name="actionTissueGroups">
    <property name="text">
     <string>Tissue groups...</string>
+   </property>
+  </action>
+  <action name="actionEditTissues">
+   <property name="text">
+    <string>Tissues...</string>
    </property>
   </action>
   <action name="actionOpenResult">

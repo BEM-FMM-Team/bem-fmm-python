@@ -9,13 +9,20 @@ from types import SimpleNamespace
 
 import numpy as np
 from PySide6.QtCore import QEvent, QProcess, QTimer, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QShortcut
+from PySide6.QtGui import (
+    QDesktopServices,
+    QGuiApplication,
+    QKeySequence,
+    QShortcut,
+    QWheelEvent,
+)
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
+    QDialogButtonBox,
     QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
@@ -27,6 +34,7 @@ from PySide6.QtWidgets import (
     QSlider,
     QStyle,
     QTableWidgetItem,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -151,6 +159,36 @@ def spin(box, low, high, decimals, step):
     box.setDecimals(decimals)
     box.setSingleStep(step)
     box.setKeyboardTracking(False)
+
+
+class ConductivitySpinBox(QDoubleSpinBox):
+    def __init__(self):
+        super().__init__()
+        self.setButtonSymbols(QAbstractSpinBox.NoButtons)
+
+    def stepBy(self, steps):
+        # Conductivities change only through numeric input.
+        pass
+
+    def wheelEvent(self, event):
+        viewport = self.parentWidget()
+        if viewport is None:
+            event.ignore()
+            return
+        forwarded = QWheelEvent(
+            viewport.mapFromGlobal(event.globalPosition()),
+            event.globalPosition(),
+            event.pixelDelta(),
+            event.angleDelta(),
+            event.buttons(),
+            event.modifiers(),
+            event.phase(),
+            event.inverted(),
+            event.source(),
+            event.pointingDevice(),
+        )
+        QApplication.sendEvent(viewport, forwarded)
+        event.setAccepted(forwarded.isAccepted())
 
 
 def setup_items(scene):
@@ -309,6 +347,8 @@ class MainWindow(QMainWindow):
         ui = self.ui
         ui.splitter.setStretchFactor(1, 1)
         ui.splitter.setSizes([440, 1000])
+        ui.modelLayout.setStretchFactor(ui.tissueGroup, 3)
+        ui.modelLayout.setStretchFactor(ui.displayGroup, 2)
 
         style = self.style()
         ui.actionOpenSetup.setIcon(style.standardIcon(QStyle.SP_DialogOpenButton))
@@ -419,6 +459,7 @@ class MainWindow(QMainWindow):
         ui.newProjectButton.clicked.connect(self.new_project)
         ui.copyProjectButton.clicked.connect(self.copy_project_dialog)
         ui.smoothProjectCheck.toggled.connect(self.set_project_smoothing)
+        ui.projectDetailsButton.toggled.connect(self.show_project_details)
         ui.actionDeidentifySkin.triggered.connect(self.open_deidentify_skin)
         ui.openProjectSetupButton.clicked.connect(self.open_project_setup)
         ui.actionOpenSetup.triggered.connect(self.open_setup_dialog)
@@ -458,6 +499,7 @@ class MainWindow(QMainWindow):
         ui.removeTissueButton.clicked.connect(self.remove_tissue)
         ui.actionMoveMeshes.triggered.connect(self.open_mesh_transform)
         ui.actionTissueGroups.triggered.connect(self.open_tissue_groups)
+        ui.actionEditTissues.triggered.connect(self.open_tissue_editor)
         ui.defaultConductivityButton.clicked.connect(self.default_conductivities)
         ui.saveIndexButton.clicked.connect(self.save_index_as)
         ui.applyIndexButton.clicked.connect(self.apply_index)
@@ -605,6 +647,13 @@ class MainWindow(QMainWindow):
         return True
 
     # project
+    def show_project_details(self, visible):
+        self.ui.projectGroup.setVisible(visible)
+        self.ui.indexGroup.setVisible(visible)
+        self.ui.projectDetailsButton.setArrowType(
+            Qt.DownArrow if visible else Qt.RightArrow
+        )
+
     def show_project(self):
         project, ui = self.project, self.ui
         text = f"<b>{project.name}</b><br>{project.root}"
@@ -624,6 +673,10 @@ class MainWindow(QMainWindow):
             else "Apply Taubin smoothing after combining the mesh; shared interfaces remain welded."
         )
         ui.projectName.setText(text)
+        ui.compactProjectName.setText(
+            project.name + (" (read only)" if project.read_only else "")
+        )
+        ui.compactProjectName.setToolTip(str(project.root))
         if project.deduplicate_interfaces:
             ui.tissueHint.setText(
                 "Shared triangles are merged into one interface. The Outside "
@@ -891,6 +944,9 @@ class MainWindow(QMainWindow):
             text = str(self.index_file)
         self.ui.indexPath.setText(text)
         self.ui.applyIndexButton.setEnabled(self.index_dirty)
+        self.ui.displayPendingLabel.setVisible(self.index_dirty)
+        if self.tissue_display_dialog is not None:
+            self.tissue_display_dialog.set_pending(self.index_dirty)
 
     def fill_tissue_table(self):
         table = self.ui.tissueTable
@@ -904,7 +960,7 @@ class MainWindow(QMainWindow):
             item.setData(Qt.UserRole, name)
             table.setItem(row, 0, item)
 
-            box = QDoubleSpinBox()
+            box = ConductivitySpinBox()
             spin(box, 0.0, 1000.0, 8, 0.00001)
             box.setValue(cond)
             box.setFrame(False)
@@ -1017,6 +1073,30 @@ class MainWindow(QMainWindow):
             for name, (cond, outside, path) in shells.items()
         }
         self.commit_tissues(shells, refill=True)
+
+    def open_tissue_editor(self):
+        ui = self.ui
+        ui.sideTabs.setCurrentWidget(ui.modelTab)
+        group = ui.tissueGroup
+        position = ui.modelLayout.indexOf(group)
+        stretch = ui.modelLayout.stretch(position)
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Tissues")
+        dialog.resize(850, 600)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(group)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close, parent=dialog)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        QShortcut(QKeySequence.Undo, dialog).activated.connect(self.undo)
+        for key in ("Ctrl+Shift+Z", "Ctrl+Y"):
+            QShortcut(QKeySequence(key), dialog).activated.connect(self.redo)
+        try:
+            dialog.exec()
+        finally:
+            ui.modelLayout.insertWidget(position, group, stretch)
+            group.show()
+            dialog.deleteLater()
 
     def open_mesh_transform(self):
         if self.project is None or self.model is None:
@@ -1181,12 +1261,14 @@ class MainWindow(QMainWindow):
         if self.tissue_display_dialog is not None:
             self.tissue_display_dialog.set_tissues(self.display)
             self.tissue_display_dialog.set_groups(self.project.tissue_groups)
+            self.tissue_display_dialog.set_pending(self.index_dirty)
 
     def show_tissue_display(self):
         if self.tissue_display_dialog is None:
             self.tissue_display_dialog = TissueDisplayDialog(self)
             self.tissue_display_dialog.set_tissues(self.display)
         self.tissue_display_dialog.set_groups(self.project.tissue_groups)
+        self.tissue_display_dialog.set_pending(self.index_dirty)
         self.tissue_display_dialog.show()
         self.tissue_display_dialog.raise_()
         self.tissue_display_dialog.activateWindow()
