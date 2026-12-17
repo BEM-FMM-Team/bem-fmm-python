@@ -163,6 +163,18 @@ used by `bemfmm sphere`, as stl files with a tissue index. It opens in the gui a
 works with every command, for example `bemfmm tes --project src/bemfmm/assets/sphere_3L`.
 `scripts/make_sphere_model.py` regenerates it.
 
+### EEG dipole sphere comparison
+
+Run `uv run --no-sync python scripts/eeg_sphere_report.py` to compare
+point-dipole EEG scalp voltages against a layered-sphere analytical series.
+The output in `__output__/eeg-sphere-report/` includes a PDF, figures, CSV
+tables and calculation metadata. Voltages are average-referenced over the
+same sampled scalp facets; the relative L2 error is the error norm divided
+by the analytical voltage norm after this reference is applied. Samples have
+equal weight. The numerical near-field potential correction is facet-averaged,
+while the analytical value is evaluated at the projected facet center.
+This is an EEG validation, not a direct validation of finite-electrode TES.
+
 ## Tests and benchmark
 
 ```bash

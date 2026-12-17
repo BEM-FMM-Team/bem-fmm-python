@@ -9,6 +9,7 @@ def surface_field_potential_accurate(
     c: np.ndarray[tuple[Any, ...], np.dtype[np.float64]],
     center: np.ndarray[tuple[Any, ...], np.dtype[np.float64]],
     area: np.ndarray[tuple[Any, ...], np.dtype[np.float64]],
+    prec: float = 1e-2,
 ):
     """
      This function computes CONTINUOUS electric field and the full potential
@@ -25,12 +26,11 @@ def surface_field_potential_accurate(
     SP 2026
     """
 
-    eps = 1e-2
     pg = 1
     #   only potential here
     sources = center.T
     charges = c.reshape(-1, 1) * area
-    U = lfmm3d(eps=eps, sources=sources, charges=charges, pg=pg)
+    U = lfmm3d(eps=prec, sources=sources, charges=charges, pg=pg)
     Potential = U.pot.T
 
     return Potential

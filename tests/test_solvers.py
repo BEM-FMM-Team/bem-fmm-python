@@ -18,6 +18,12 @@ from bemfmm.charge import (
 )
 from bemfmm.coils import default_coil
 from bemfmm.electrode import Electrode
+from bemfmm.examples.uniform_field import (
+    SPHERE_CONDUCTIVITIES,
+    SPHERE_RADII,
+    SPHERE_TISSUES,
+    concentric_uniform_surface_charge,
+)
 from bemfmm.fgmres import fgmres
 from bemfmm.mesh.mesh_tri import mesh_tri
 from bemfmm.results import Result
@@ -34,7 +40,6 @@ TDCS_CURRENTS = [
     -1.4623928903979705e-2,
     3.540049697076225e-3,
 ]
-UNIFORM_NORM_C = 493.7848575424039
 
 
 def test_tms_default_coil(sphere, tmp_path):
@@ -157,12 +162,21 @@ def test_subdivided_field_is_the_direct_sum(sphere):
 
 
 def test_uniform_field_is_shielded(sphere):
-    # no current leaves into air, so the total field inside must vanish
     result = uniform.solve(sphere)
-    np.testing.assert_allclose(
-        np.linalg.norm(result.fields["c"]), UNIFORM_NORM_C, rtol=RTOL
+    points = [sphere.center[sphere.facets(tissue)] for tissue in SPHERE_TISSUES]
+    reference_by_shell = concentric_uniform_surface_charge(
+        SPHERE_RADII, SPHERE_CONDUCTIVITIES, points, (1.0, 0.0, 0.0)
     )
+    expected = np.zeros(sphere.num_facets)
+    for tissue, reference in zip(SPHERE_TISSUES, reference_by_shell):
+        expected[sphere.facets(tissue)] = reference
 
+    relative_charge_error = np.linalg.norm(
+        result.fields["c"] - expected
+    ) / np.linalg.norm(expected)
+    assert relative_charge_error < 0.02
+
+    # no current leaves into air, so the total field inside must vanish
     rng = np.random.default_rng(0)
     points = rng.normal(size=(200, 3))
     points *= 0.020 / np.linalg.norm(points, axis=1)[:, None]

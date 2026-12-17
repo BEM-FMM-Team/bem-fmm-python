@@ -151,7 +151,12 @@ The uniform field check
 ``bemfmm sphere`` puts the four-layer sphere in a uniform 1 V/m field. The
 outermost layer faces air (:math:`\sigma_{out} = 0`), so the charges must cancel
 the applied field everywhere inside. The field left inside is a measure of the
-discretization error. The tests check it on random points.
+discretization error. The regression test also solves the concentric-sphere
+transmission problem analytically and compares its normal-field jump with the
+computed charge on every interface. It projects facet centers onto the ideal
+sphere for this comparison; the relative L2 charge error must be below 2%.
+Run it with ``pytest tests/test_solvers.py -k uniform``. The test additionally
+checks the total field at random points inside the sphere.
 
 E-field slices
 --------------
