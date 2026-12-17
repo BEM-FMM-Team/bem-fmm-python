@@ -10,9 +10,12 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QGridLayout,
+    QHBoxLayout,
+    QInputDialog,
     QLabel,
     QListWidgetItem,
     QMessageBox,
+    QPushButton,
     QScrollArea,
     QSlider,
     QSpinBox,
@@ -21,7 +24,13 @@ from PySide6.QtWidgets import (
 )
 
 from bemfmm.coils import CHOICES, COIL_LABELS, COIL_PARAMS, param_info
-from bemfmm.project import Project, default_project, new_project, sphere_project
+from bemfmm.project import (
+    Project,
+    default_project,
+    new_project,
+    sphere_project,
+    tissue_name,
+)
 from bemfmm.results import FIELD_LABELS
 
 from .settings import START_MODES, Settings
@@ -45,6 +54,16 @@ class TissueDisplayDialog(QDialog):
         label = QLabel("Select visible tissues and adjust their opacity.")
         label.setWordWrap(True)
         layout.addWidget(label)
+        group_row = QHBoxLayout()
+        self.group_combo = QComboBox()
+        group_row.addWidget(self.group_combo)
+        for label, visible in (("Show group", True), ("Hide group", False)):
+            button = QPushButton(label)
+            button.clicked.connect(
+                lambda _checked=False, value=visible: self.show_group(value)
+            )
+            group_row.addWidget(button)
+        layout.addLayout(group_row)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         contents = QWidget()
@@ -57,6 +76,34 @@ class TissueDisplayDialog(QDialog):
         layout.addWidget(buttons)
         self.controls = {}
         self.tissue_count = 0
+
+    def set_groups(self, groups):
+        selected = (
+            self.group_combo.currentText()
+            if self.group_combo.currentIndex() > 0
+            else None
+        )
+        self.group_combo.clear()
+        self.group_combo.addItem("Select group...", None)
+        for name, members in groups.items():
+            self.group_combo.addItem(name, members)
+            if name == selected:
+                self.group_combo.setCurrentIndex(self.group_combo.count() - 1)
+
+    def show_group(self, visible):
+        members = self.group_combo.currentData()
+        if members is None:
+            return
+        missing = sorted(set(members) - set(self.controls))
+        if missing:
+            QMessageBox.warning(
+                self,
+                "Tissue group",
+                "Tissues missing from this model: " + ", ".join(missing),
+            )
+            return
+        for name in members:
+            self.controls[name][0].setChecked(visible)
 
     def set_tissues(self, display):
         self.tissue_layout.setRowStretch(self.tissue_count, 0)
@@ -86,6 +133,71 @@ class TissueDisplayDialog(QDialog):
             self.controls[name] = (checkbox, slider)
         self.tissue_count = len(display)
         self.tissue_layout.setRowStretch(self.tissue_count, 1)
+
+
+class SliceTissueDialog(QDialog):
+    def __init__(self, names, hidden_outlines, hidden_labels, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Slice tissues")
+        self.resize(400, 500)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel("Choose outlines and legend labels independently."))
+        bulk = QGridLayout()
+        for column, (text, control, checked) in enumerate(
+            (
+                ("All outlines", 0, True),
+                ("No outlines", 0, False),
+                ("All labels", 1, True),
+                ("No labels", 1, False),
+            )
+        ):
+            button = QPushButton(text)
+            button.clicked.connect(
+                lambda _checked=False, i=control, value=checked: self.set_all(i, value)
+            )
+            bulk.addWidget(button, column // 2, column % 2)
+        layout.addLayout(bulk)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        grid = QGridLayout(content)
+        grid.addWidget(QLabel("Tissue"), 0, 0)
+        grid.addWidget(QLabel("Outline"), 0, 1)
+        grid.addWidget(QLabel("Label"), 0, 2)
+        self.controls = {}
+        for row, name in enumerate(names, 1):
+            outline = QCheckBox()
+            outline.setChecked(name not in hidden_outlines)
+            label = QCheckBox()
+            label.setChecked(name not in hidden_labels)
+            grid.addWidget(QLabel(name), row, 0)
+            grid.addWidget(outline, row, 1)
+            grid.addWidget(label, row, 2)
+            self.controls[name] = (outline, label)
+        scroll.setWidget(content)
+        layout.addWidget(scroll)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def set_all(self, index, checked):
+        for controls in self.controls.values():
+            controls[index].setChecked(checked)
+
+    def hidden(self):
+        return (
+            {
+                name
+                for name, (outline, _) in self.controls.items()
+                if not outline.isChecked()
+            },
+            {
+                name
+                for name, (_, label) in self.controls.items()
+                if not label.isChecked()
+            },
+        )
 
 
 class CameraDialog(QDialog):
@@ -172,16 +284,53 @@ def new_project_from_surfaces(parent):
     Asks for the surfaces and an empty folder and makes a project there. The
     project, or None when cancelled or it failed
     """
+    nested = "Nested surfaces"
+    shared = "Non-nested surfaces (shared interfaces)"
+    kind, accepted = QInputDialog.getItem(
+        parent, "New project", "Model type:", [nested, shared], 0, False
+    )
+    if not accepted:
+        return None
     meshes, _ = QFileDialog.getOpenFileNames(
         parent, "Surfaces of the new project, in mm", "", MESH_FILTER
     )
     if not meshes:
         return None
+    skin = ""
+    if kind == shared:
+        names = [tissue_name(path) for path in meshes]
+        default = next((i for i, name in enumerate(names) if "skin" in name.lower()), 0)
+        skin, accepted = QInputDialog.getItem(
+            parent,
+            "New project",
+            "Skin tissue for coil and electrode placement:",
+            names,
+            default,
+            False,
+        )
+        if not accepted:
+            return None
+    smoothing = QMessageBox.question(
+        parent,
+        "New project",
+        "Apply gentle Taubin smoothing after combining the surfaces? "
+        "The original mesh files will not be changed.",
+        QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel,
+        QMessageBox.No,
+    )
+    if smoothing == QMessageBox.Cancel:
+        return None
     folder = empty_folder(parent, "Folder for the new project")
     if folder is None:
         return None
     try:
-        project, problems = new_project(folder, meshes)
+        project, problems = new_project(
+            folder,
+            meshes,
+            skin=skin,
+            shared_interfaces=kind == shared,
+            smooth_nonmanifold=smoothing == QMessageBox.Yes,
+        )
     except (OSError, ValueError) as error:
         QMessageBox.warning(parent, "New project", str(error))
         return None
@@ -192,6 +341,14 @@ def new_project_from_surfaces(parent):
             "The project was made, but the surfaces have problems. Fix them, "
             "or the tissues in the Model tab, before solving:\n\n"
             + "\n".join(problems),
+        )
+    if kind == shared:
+        QMessageBox.warning(
+            parent,
+            "New project",
+            "Verify all tissue conductivities in the Model tab before solving. "
+            "They are estimates based on the surface names; unmatched faces "
+            "are treated as exposed to air.",
         )
     return project
 

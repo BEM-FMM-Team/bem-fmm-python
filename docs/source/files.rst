@@ -44,6 +44,16 @@ processing options are off by default. ``tissue_colors`` maps
 tissue names to RGB triplets in the range 0 to 1 or ``#RRGGBB`` values; it is
 used for model surfaces and tissue outlines in slice plots.
 
+``transforms`` optionally maps tissue names to rigid 4x4 homogeneous matrices.
+Their translations are in meters, in model coordinates after ``flip_xy``.
+They are applied to the combined mesh before smoothing; tissues sharing a
+welded vertex must have identical transforms. The original mesh files remain
+unchanged. Transformed runs include a project snapshot in the run folder.
+
+``tissue_groups`` optionally maps named groups to lists of tissue names.
+Groups are for organization and display or movement selection; they do not
+change geometry or conductivities. They are copied with a project.
+
 Tissue index
 ------------
 
@@ -64,43 +74,75 @@ are in mm. Normals must point out of the tissue. With
 interfaces and the outside value applies only to faces without a matching
 neighboring surface.
 
-Sim4Life 40 tissue head
------------------------
+External models and mesh tools
+------------------------------
 
-``examples/makaroff-40`` holds the project file and tissue index of the
-Sim4Life 40 tissue head: the X/Y flip, interface deduplication, Taubin
-smoothing, its tDCS conductivities in S/m and its colors. Its 40 surfaces
-(``snm_*.stl``, about 117 MB) are too large for the repository. Copy them into
-that folder, or copy the two ``.yaml`` files next to them, and open the folder
-with **Open folder...**. Runs and setups made there are not tracked by git.
+The #184-S40 model is kept separately and is not included as a preset. After
+downloading it, open its project folder with **Open folder...** or use
+``bemfmm gui --project path/to/model``.
+
+To make a modified skin for a shared-interface model, the interactive script
+preserves vertices shared with the other indexed tissues. For example:
+
+.. code-block:: sh
+
+    .venv/bin/python scripts/deidentify_skin.py --index path/to/model/tissue_index.yaml --skin skin --output path/to/skin-smoothed.stl
+
+Drag the box handles around the face, set the iterations and strength, and use
+**Preview**, **Edit selection**, **Reset**, and **Save as...**. The box is
+hidden in preview so the surface remains visible. ``--iterations`` and
+``--strength`` set the initial controls. Select the resulting skin instead of the original when
+creating the non-nested project. Inspect the result: smoothing does not
+guarantee that identifying features have been removed.
+
+To view one mesh without opening the main GUI, run
+``.venv/bin/python scripts/view_mesh.py path/to/mesh.stl``. Omit the path to
+choose a file. Drag to rotate, scroll to zoom, press **w** for wireframe, and
+**q** to quit.
 
 Default conductivities
 ----------------------
 
-The gui gives new tissues, and **Defaults** gives all of them, a conductivity
-from this list (``assets/conductivities.yaml``), the standard values of
-SimNIBS. A tissue is found by its name or a part of it, so ``scalp``,
-``sub01_scalp.stl`` and ``lh.pial`` are found too.
-For a project with ``deduplicate_interfaces: true``, **Defaults** restores
-values from that project's tissue index instead. Newly added tissues still use
-the global list.
+New tissues and **Defaults** use ``assets/conductivities.yaml``. Its
+assignments reproduce the IT'IS low-frequency database values in https://itis.swiss/virtual-population/tissue-properties/database/low-frequency-conductivity, including
+multiple tissues sharing a value. Its index does not record the frequency;
+verify suitability for your simulation.
+Existing projects keep their stored values unless edited or **Defaults** is
+pressed. Unknown tissues use 0.3 S/m on creation; **Defaults** leaves their
+current values unchanged and reports them. The previous SimNIBS values and
+their citations are retained as comments in the YAML file.
 
-================ ======= ======================================== ==================
-tissue           S/m     also found as                            source
-================ ======= ======================================== ==================
-``skin``         0.465   scalp                                    Wagner et al. 2004
-``bone``         0.010   skull                                    Wagner et al. 2004
-``compact_bone`` 0.008   compact                                  Opitz et al. 2015
-``spongy_bone``  0.025   spongy, cancellous                       Opitz et al. 2015
-``csf``          1.654                                            Wagner et al. 2004
-``ventricles``   1.654   ventricle                                as csf
-``gm``           0.275   gray_matter, grey_matter, cortex, pial   Wagner et al. 2004
-``wm``           0.126   white_matter, white                      Wagner et al. 2004
-``cerebellum``   0.126                                            as wm
-``eyes``         0.500   eye, eyeballs, eyeball                   Opitz et al. 2015
-``blood``        0.600                                            Gabriel et al. 2009
-``muscle``       0.160   muscles                                  Gabriel et al. 2009
-================ ======= ======================================== ==================
+Names and aliases can appear in filenames, for example ``sub01_scalp.stl``.
+The longest matching name takes precedence, so ``skull_cortical`` is not
+mistaken for generic ``skull``. The original model distinguished cortical
+and cancellous bone, and grey and white cerebellum. For ambiguous ``bone`` /
+``skull`` and ``cerebellum`` labels, the previous SimNIBS defaults are retained;
+choose a more specific name or enter the intended value manually.
+
+=============== ======================================================================
+S/m             Tissue names (IT'IS low-frequency database)
+=============== ======================================================================
+0.148297        Skin
+0               Air_internal
+0.0776213       Other_tissues
+0.006302        Skull_cortical, Vertebrae_cortical
+0.0804595       Skull_cancellous, Vertebrae_cancellous
+0.06            Dura
+1.879           Cerebrospinal_fluid, Ventricles
+0.419055        Cerebrum_grey_matter, Cerebellum_grey_matter, Hippocampus,
+                Amygdala, Caudate_nucleus, Globus_pallidus, Midbrain_ventral,
+                Nucleus_accumbens, Putamen
+0.347954        Cerebrum_white_matter, Cerebellum_white_matter, Nerve_cranial_II_optic
+2.16            Eyes
+0.461008        Mucosa, Muscle_ocular, Muscle, Tongue
+0.610954        Spinal_cord
+0.66246         Artery, Vein
+0.475           Thalamus
+0.357           Brainstem
+0.73926         Cartilage, Intervertebral_disc, Nasal_septum
+0.5586          Parotid_gland, Sublingual_gland, Submandibular_gland
+0.367577        Tendon_galea_aponeurotica, Tendon_temporalis
+=============== ======================================================================
 
 Setup
 -----

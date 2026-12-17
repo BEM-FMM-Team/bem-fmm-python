@@ -26,14 +26,27 @@ Open project brings the dialog back. ``--project``, ``--tissue-index`` and
 The Project box at the top of the Model tab names the open project, with
 **Open**, **New** and **Copy**, also in the File menu:
 
-- **New** asks for closed surface meshes (in mm) and an empty folder. Each
-  surface becomes a tissue named after its file, inside the smallest surface
-  that contains it, with its conductivity from the default list. Problems with
-  the surfaces (open, facing inward, crossing, in meters) are listed, fix
-  them, or the table, before solving.
+- **New** asks for nested or non-nested shared-interface surfaces, closed
+  meshes (in mm), and an empty folder. Nested surfaces are placed inside the
+  smallest surface that contains them. For non-nested models, choose the skin
+  tissue; coincident triangles are merged and unmatched faces are treated as
+  exposed to air. Shared faces must have matching triangles and vertices.
+  Conductivities are estimated from file names; check them before solving.
+  Problems with the surfaces are listed.
 - **Copy** copies the model and the setups, not the runs, to an empty folder
   and opens the copy.
 - **Setups** lists the setups saved in the project, **Open** opens one.
+
+**Smooth model on load** applies Taubin smoothing after combining the mesh,
+without changing the original files. Shared interfaces remain welded.
+The option is saved with the project; copy a read-only project to change it.
+You can also choose smoothing when making a new project.
+
+**Edit > Model > Deidentify skin...** opens an interactive editor for the project's skin.
+Drag the box around the face, adjust the iterations and strength, and use
+**Preview**. The box is hidden during preview; **Edit selection** brings it
+back. **Save as...** writes a separate STL and does not change the project.
+Inspect the result: smoothing does not guarantee anonymity.
 
 Runs go into the project's ``runs`` folder. The bundled projects are read
 only, their runs go to the output folder of the Settings. Copy one to keep its
@@ -66,19 +79,47 @@ Opens a tissue index and shows it as a table:
 
 **Add** reads more surfaces, named after their files and with the default
 conductivity when the name is in the list (see :doc:`files`, ``scalp.stl``
-gets 0.465 S/m), else 0.3 S/m. **Remove** deletes the selected row (whatever
+gets 0.148297 S/m), else 0.3 S/m. **Remove** deletes the selected row (whatever
 was inside it moves to its outside). **Defaults** sets every tissue to its
-project-specific value for shared-interface models, or the global default
-conductivity otherwise; the status bar names unknown tissues. **Apply** checks
+global default conductivity; the status bar names unknown tissues. Existing
+project conductivities do not change unless edited or reset with **Defaults**.
+**Apply** checks
 the table and reloads the model with it, **Save as** writes it to a new tissue
 index. A run with applied but unsaved edits writes the edited index into the
 run folder, so the run can always be repeated.
 
 While the Model tab is open, Undo and Redo step through the table edits. Undoing
 back to the loaded model clears the edited state, so Apply is not needed.
-Project mesh processing options are stored in ``project.yaml``. For example,
-``smooth_nonmanifold: true`` enables the prototype-style Taubin smoothing
-reported in the Model tab; it is off by default.
+Project mesh processing options are stored in ``project.yaml``.
+
+**Edit > Model > Move / rotate meshes...** opens an optional mesh-movement panel.
+Check the tissues to move together, use **Select all**, or choose a saved group,
+then enable movement. In Translate mode, drag a selected mesh in the 3D view;
+in Rotate mode, drag the box outline. Alternatively, enter increments in mm or
+degrees and press **Apply increment**.
+Rotations use the centre of the selection's bounding box; the axes are shown
+in rotation mode. Selected tissues move rigidly together. A tissue sharing
+even one welded vertex with the selection must also be selected. This prevents
+splitting welded interfaces, but does not check for intersections or nesting
+violations after moving.
+
+Changes are saved in the project without modifying the source meshes. Copy a
+read-only project first, and apply or undo tissue edits before moving.
+**Reset selected transforms** restores a group with identical transforms;
+groups with different transforms must be reset separately. **Export selected
+meshes...** writes new STL files in mm using the displayed model coordinates
+(including any X/Y flip and smoothing). Existing files are not overwritten.
+Reset a tissue's transform before renaming or removing it. The skin editor uses
+original mesh coordinates, without project transforms or model smoothing.
+
+**Edit > Model > Tissue groups...** creates, edits, renames and deletes named
+groups of tissues. Groups are saved with the project, may overlap, and do not
+change the model geometry. Select a group and use **Show selected** or **Hide
+selected** to change its members' visibility; the tissue-display window also
+offers **Show group** and **Hide group**. Groups can be selected in the mesh
+movement panel, where welded-interface restrictions still apply. Copy a
+read-only project to edit groups. If tissues are renamed or removed, update
+their groups; missing members are reported when a group is selected.
 
 When another model is loaded, electrodes are moved onto its surface (one undo
 step). Coils keep their pose, and a message lists every coil whose height above
@@ -321,6 +362,9 @@ The tabs on the right:
   **Colormap** picks the colors, ``viridis`` by default. Outside the head
   only TMS has a field worth seeing, the coil's own: **Show outside the
   head**, ticked by default, draws it, TES slices always leave the air black
+  **Show labels** toggles the side legend; **Tissues...** chooses which
+  outlines and labels are shown independently. These controls do not change
+  the field or require recomputing slices.
 
   Below them, how the field is drawn, all without computing again:
 

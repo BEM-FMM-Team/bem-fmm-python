@@ -147,7 +147,7 @@ class Ui_ProjectDialog(object):
         self.newProjectButton.setToolTip(
             QCoreApplication.translate(
                 "ProjectDialog",
-                "A new project from closed surface meshes, nested by which contains which",
+                "A new project from nested or shared-interface surface meshes",
                 None,
             )
         )

@@ -4,10 +4,25 @@ from unittest.mock import Mock
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QObject, QTimer
-from PySide6.QtWidgets import QApplication, QDialogButtonBox, QGridLayout, QWidget
+from PySide6.QtCore import QObject, QTimer, Qt
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QDialogButtonBox,
+    QGridLayout,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QSlider,
+    QWidget,
+)
 
-from bemfmm.gui.dialogs import SettingsDialog, TissueDisplayDialog
+from bemfmm.gui.dialogs import (
+    SettingsDialog,
+    SliceTissueDialog,
+    TissueDisplayDialog,
+    new_project_from_surfaces,
+)
 from bemfmm.gui.field_display import (
     AUTO_COLOR_PERCENTILES,
     charge_density_display_scale,
@@ -24,6 +39,424 @@ from bemfmm.gui.settings import Settings
 @pytest.fixture(scope="module")
 def app():
     return QApplication.instance() or QApplication([])
+
+
+@pytest.mark.parametrize(
+    "kind", ["Nested surfaces", "Non-nested surfaces (shared interfaces)"]
+)
+def test_new_project_selects_model_type(app, monkeypatch, tmp_path, kind):
+    from bemfmm.gui import dialogs
+
+    choices = iter([(kind, True), ("skin", True)])
+    monkeypatch.setattr(dialogs.QInputDialog, "getItem", lambda *args: next(choices))
+    monkeypatch.setattr(
+        dialogs.QFileDialog,
+        "getOpenFileNames",
+        lambda *args: (["skin.stl", "muscle.stl"], ""),
+    )
+    monkeypatch.setattr(dialogs, "empty_folder", lambda *args: tmp_path)
+    monkeypatch.setattr(dialogs.QMessageBox, "warning", lambda *args: None)
+    monkeypatch.setattr(
+        dialogs.QMessageBox, "question", lambda *args: dialogs.QMessageBox.Yes
+    )
+    make = Mock(return_value=("project", []))
+    monkeypatch.setattr(dialogs, "new_project", make)
+    assert new_project_from_surfaces(None) == "project"
+    make.assert_called_once_with(
+        tmp_path,
+        ["skin.stl", "muscle.stl"],
+        skin="skin" if kind.startswith("Non") else "",
+        shared_interfaces=kind.startswith("Non"),
+        smooth_nonmanifold=True,
+    )
+
+
+def test_slice_tissue_dialog_selects_outlines_and_labels_independently(app):
+    dialog = SliceTissueDialog(["skin", "brain"], {"skin"}, {"brain"})
+    assert dialog.hidden() == ({"skin"}, {"brain"})
+    dialog.controls["skin"][0].setChecked(True)
+    dialog.controls["skin"][1].setChecked(False)
+    dialog.controls["brain"][0].setChecked(False)
+    assert dialog.hidden() == ({"brain"}, {"skin", "brain"})
+    dialog.set_all(0, False)
+    dialog.set_all(1, True)
+    assert dialog.hidden() == ({"skin", "brain"}, set())
+
+
+def test_default_conductivities_use_historical_defaults_for_shared_projects():
+    shells = {
+        "snm_Skull_cancellous": (0.01, "FreeSpace", "bone.stl"),
+        "Hippocampus": (0.1, "FreeSpace", "brain.stl"),
+        "unknown": (0.7, "FreeSpace", "other.stl"),
+    }
+    status = Mock()
+    window = SimpleNamespace(
+        project=SimpleNamespace(deduplicate_interfaces=True),
+        read_tissue_table=lambda: shells,
+        shells=shells,
+        commit_tissues=Mock(),
+        statusBar=lambda: status,
+    )
+    MainWindow.default_conductivities(window)
+    updated = window.commit_tissues.call_args.args[0]
+    assert updated["snm_Skull_cancellous"][0] == 0.0804595
+    assert updated["Hippocampus"][0] == 0.419055
+    assert updated["unknown"][0] == 0.7
+    assert "unknown" in status.showMessage.call_args.args[0]
+
+
+def test_project_smoothing_persists_and_reloads(app, tmp_path):
+    from bemfmm.project import Project, copy_project, sphere_project
+
+    project = copy_project(sphere_project(), tmp_path / "sphere")
+    original = project.model()
+    window = SimpleNamespace(
+        project=project,
+        model=original,
+        runner=SimpleNamespace(running=False),
+        index_dirty=False,
+        ui=SimpleNamespace(smoothProjectCheck=Mock()),
+        apply_model=Mock(),
+        show_project=Mock(),
+    )
+    MainWindow.set_project_smoothing(window, True)
+
+    assert Project.load(project.root).smooth_nonmanifold
+    assert window.project.smooth_nonmanifold
+    path = window.apply_model.call_args.args[0]
+    smoothed = window.apply_model.call_args.kwargs["model"]
+    assert path == original.index_path
+    assert smoothed.smooth_nonmanifold
+    assert not np.array_equal(smoothed.P, original.P)
+    window.model = smoothed
+    MainWindow.set_project_smoothing(window, False)
+    assert not Project.load(project.root).smooth_nonmanifold
+    np.testing.assert_array_equal(
+        window.apply_model.call_args.kwargs["model"].P, original.P
+    )
+
+
+def test_project_smoothing_load_failure_preserves_project(app, tmp_path, monkeypatch):
+    from bemfmm.project import Project, copy_project, sphere_project
+
+    project = copy_project(sphere_project(), tmp_path / "sphere")
+    monkeypatch.setattr(Project, "model", Mock(side_effect=ValueError("failed")))
+    warning = Mock()
+    monkeypatch.setattr("bemfmm.gui.main_window.QMessageBox.warning", warning)
+    window = SimpleNamespace(
+        project=project,
+        model=SimpleNamespace(index_path=project.index_path),
+        runner=SimpleNamespace(running=False),
+        index_dirty=False,
+        ui=SimpleNamespace(smoothProjectCheck=Mock()),
+        apply_model=Mock(),
+        show_project=Mock(),
+    )
+    MainWindow.set_project_smoothing(window, True)
+    assert not Project.load(project.root).smooth_nonmanifold
+    assert window.project is project
+    window.apply_model.assert_not_called()
+    warning.assert_called_once()
+
+
+def test_solver_keeps_project_smoothing_for_saved_external_index(tmp_path):
+    from bemfmm.model import read_index, sphere_index
+    from bemfmm.project import Project
+
+    run = tmp_path / "run"
+    run.mkdir()
+    project = Project(tmp_path, smooth_nonmanifold=True)
+    window = SimpleNamespace(
+        index_file=sphere_index(),
+        index_dirty=False,
+        project=project,
+        applied_shells=read_index(sphere_index()),
+    )
+    index = MainWindow.solver_index(window, run)
+    assert index == str(run / "tissue_index.yaml")
+    assert Project.load(run).smooth_nonmanifold
+
+
+def test_solver_snapshots_transformed_project(tmp_path):
+    from bemfmm.model import read_index, sphere_index
+    from bemfmm.project import Project
+
+    run = tmp_path / "run"
+    run.mkdir()
+    matrix = np.eye(4)
+    matrix[0, 3] = 0.01
+    project = Project(
+        sphere_index().parent,
+        index=sphere_index().name,
+        transforms={"skin": matrix.tolist()},
+    )
+    window = SimpleNamespace(
+        index_file=project.index_path,
+        index_dirty=False,
+        project=project,
+        applied_shells=read_index(project.index_path),
+    )
+    assert MainWindow.solver_index(window, run) == str(run / "tissue_index.yaml")
+    assert Project.load(run).transforms == project.transforms
+
+
+def test_mesh_transform_dialog_requires_enablement_and_welded_selection(
+    app, monkeypatch
+):
+    from bemfmm.gui.mesh_transform import MeshTransformDialog
+
+    warning = Mock()
+    monkeypatch.setattr("bemfmm.gui.mesh_transform.QMessageBox.warning", warning)
+    window = QMainWindow()
+    window.model = SimpleNamespace(
+        names=["a", "b", "c"],
+        vertex_membership=np.array([[1, 1, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], bool),
+        surface=lambda name: (np.array([[0, 0, 0], [2, 0, 0]]), None),
+    )
+    window.viewport = Mock()
+    window.project = SimpleNamespace(tissue_groups={})
+    window.move_meshes = Mock(return_value=True)
+    dialog = MeshTransformDialog(window)
+    assert not dialog.enabled.isChecked()
+    assert not dialog.apply_button.isEnabled()
+    dialog.tissues.item(0).setCheckState(Qt.Checked)
+    dialog.enabled.setChecked(True)
+    assert not dialog.enabled.isChecked()
+    warning.assert_called_once()
+    dialog.tissues.item(1).setCheckState(Qt.Checked)
+    dialog.enabled.setChecked(True)
+    assert dialog.apply_button.isEnabled()
+    dialog.mode.setCurrentIndex(1)
+    dialog.boxes[2].setValue(90)
+    dialog.apply_increment()
+    names, delta = window.move_meshes.call_args.args
+    assert names == ["a", "b"]
+    np.testing.assert_allclose(delta @ [1, 0, 0, 1], [1, 0, 0, 1], atol=1e-12)
+    np.testing.assert_allclose(delta @ [2, 0, 0, 1], [1, 1, 0, 1], atol=1e-12)
+    dialog.close()
+
+
+def test_mesh_transform_select_all_and_group(app):
+    from bemfmm.gui.mesh_transform import MeshTransformDialog
+
+    window = QMainWindow()
+    window.model = SimpleNamespace(
+        names=["a", "b", "c"],
+        vertex_membership=np.eye(3, dtype=bool),
+        surface=lambda name: (np.array([[0, 0, 0], [1, 0, 0]]), None),
+    )
+    window.viewport = Mock()
+    window.project = SimpleNamespace(tissue_groups={"pair": ["a", "c"]})
+    dialog = MeshTransformDialog(window)
+    next(
+        button
+        for button in dialog.findChildren(QPushButton)
+        if button.text() == "Select all"
+    ).click()
+    assert dialog.selected_names() == ["a", "b", "c"]
+    dialog.group.activated.emit(1)
+    assert dialog.selected_names() == ["a", "c"]
+    dialog.close()
+
+
+def test_missing_group_members_are_not_partially_selected(app, monkeypatch):
+    from bemfmm.gui.mesh_transform import MeshTransformDialog
+
+    window = QMainWindow()
+    window.model = SimpleNamespace(names=["skin"])
+    window.viewport = Mock()
+    window.project = SimpleNamespace(tissue_groups={"old": ["skin", "missing"]})
+    warning = Mock()
+    monkeypatch.setattr("bemfmm.gui.mesh_transform.QMessageBox.warning", warning)
+    dialog = MeshTransformDialog(window)
+    dialog.group.activated.emit(1)
+    assert dialog.selected_names() == []
+    warning.assert_called_once()
+    dialog.close()
+
+
+def test_tissue_groups_persist_copy_and_control_display(app, tmp_path, monkeypatch):
+    from bemfmm.gui.tissue_groups import TissueGroupsDialog
+    from bemfmm.project import Project, copy_project, sphere_project
+
+    project = copy_project(sphere_project(), tmp_path / "sphere")
+    window = QMainWindow()
+    window.project = project
+    window.model = SimpleNamespace(names=["skin", "bone", "csf", "brain"])
+    window.display = {name: (QCheckBox(), None) for name in window.model.names}
+    window.tissue_display_dialog = TissueDisplayDialog()
+    window.tissue_display_dialog.set_tissues(
+        {
+            name: (checkbox, QSlider(Qt.Horizontal))
+            for name, (checkbox, _) in window.display.items()
+        }
+    )
+    dialog = TissueGroupsDialog(window)
+    dialog.name.setText("inside")
+    dialog.tissues.item(2).setCheckState(Qt.Checked)
+    dialog.tissues.item(3).setCheckState(Qt.Checked)
+    dialog.save_group()
+    assert Project.load(project.root).tissue_groups == {"inside": ["csf", "brain"]}
+    copied = copy_project(window.project, tmp_path / "copy")
+    assert Project.load(copied.root).tissue_groups == {"inside": ["csf", "brain"]}
+    display = window.tissue_display_dialog
+    display.group_combo.setCurrentIndex(1)
+    display.show_group(True)
+    assert (
+        window.display["csf"][0].isChecked() and window.display["brain"][0].isChecked()
+    )
+    assert not window.display["skin"][0].isChecked()
+    dialog.show_selected(False)
+    assert not window.display["csf"][0].isChecked()
+    assert not window.display["brain"][0].isChecked()
+    monkeypatch.setattr(
+        "bemfmm.gui.tissue_groups.QMessageBox.question", lambda *args: QMessageBox.Yes
+    )
+    dialog.delete_group()
+    assert Project.load(project.root).tissue_groups == {}
+    dialog.close()
+    display.close()
+
+
+def test_tissue_group_save_failure_does_not_change_project(app, tmp_path, monkeypatch):
+    from bemfmm.gui.tissue_groups import TissueGroupsDialog
+    from bemfmm.project import Project
+
+    project = Project(tmp_path)
+    window = QMainWindow()
+    window.project = project
+    window.model = SimpleNamespace(names=["skin"])
+    window.tissue_display_dialog = None
+    monkeypatch.setattr(Project, "save", Mock(side_effect=OSError("disk full")))
+    warning = Mock()
+    monkeypatch.setattr("bemfmm.gui.tissue_groups.QMessageBox.warning", warning)
+    dialog = TissueGroupsDialog(window)
+    dialog.name.setText("group")
+    dialog.tissues.item(0).setCheckState(Qt.Checked)
+    dialog.save_group()
+    assert window.project is project
+    assert not project.tissue_groups
+    warning.assert_called_once()
+    dialog.close()
+
+
+def test_moving_mesh_updates_saved_project_and_solver_model(app, tmp_path):
+    from bemfmm.project import Project, copy_project, sphere_project
+
+    project = copy_project(sphere_project(), tmp_path / "sphere")
+    before = project.model()
+    files = {path: path.read_bytes() for path in before.files}
+    old_check, old_slider = QCheckBox(), QSlider()
+    old_check.setChecked(True)
+    old_slider.setValue(42)
+    new_check, new_slider = QCheckBox(), QSlider()
+    window = SimpleNamespace(
+        project=project,
+        model=before,
+        runner=SimpleNamespace(running=False),
+        index_dirty=False,
+        index_file=project.index_path,
+        display={"brain": (old_check, old_slider)},
+        viewport=Mock(),
+        apply_model=Mock(),
+        show_project=Mock(),
+    )
+    window.apply_model.side_effect = lambda *args, **kwargs: setattr(
+        window, "display", {"brain": (new_check, new_slider)}
+    )
+    delta = np.eye(4)
+    delta[0, 3] = 0.001
+    assert MainWindow.move_meshes(window, ["brain"], delta)
+    saved = Project.load(project.root)
+    np.testing.assert_allclose(saved.transforms["brain"], delta)
+    after = saved.model()
+    old_points, _ = before.surface("brain")
+    new_points, _ = after.surface("brain")
+    np.testing.assert_allclose(new_points, old_points + [0.001, 0, 0], atol=1e-12)
+    np.testing.assert_allclose(after.surface("skin")[0], before.surface("skin")[0])
+    assert all(path.read_bytes() == contents for path, contents in files.items())
+    assert new_check.isChecked() and new_slider.value() == 42
+
+
+def test_mesh_export_uses_model_coordinates_without_overwriting(
+    app, monkeypatch, tmp_path
+):
+    import vedo
+    from bemfmm.gui.mesh_transform import MeshTransformDialog
+
+    points = np.array([[0, 0, 0], [0.01, 0, 0], [0, 0.02, 0]])
+    faces = np.array([[0, 1, 2]])
+    window = QMainWindow()
+    window.model = SimpleNamespace(
+        names=["skin"],
+        vertex_membership=np.ones((3, 1), dtype=bool),
+        surface=lambda name: (points, faces),
+    )
+    window.viewport = Mock()
+    window.project = SimpleNamespace(tissue_groups={})
+    monkeypatch.setattr(
+        "bemfmm.gui.mesh_transform.QFileDialog.getExistingDirectory",
+        lambda *args: str(tmp_path),
+    )
+    monkeypatch.setattr("bemfmm.gui.mesh_transform.QMessageBox.information", Mock())
+    warning = Mock()
+    monkeypatch.setattr("bemfmm.gui.mesh_transform.QMessageBox.warning", warning)
+    dialog = MeshTransformDialog(window)
+    dialog.tissues.item(0).setCheckState(Qt.Checked)
+    dialog.export_meshes()
+    path = tmp_path / "skin.stl"
+    contents = path.read_bytes()
+    np.testing.assert_allclose(vedo.Mesh(str(path)).vertices.max(axis=0), [10, 20, 0])
+    dialog.export_meshes()
+    warning.assert_called_once()
+    assert path.read_bytes() == contents
+    dialog.close()
+
+
+def test_open_skin_editor_uses_applied_model(app, monkeypatch, tmp_path):
+    from bemfmm.gui import deidentify_skin
+
+    dialog = Mock()
+    editor = Mock(return_value=dialog)
+    monkeypatch.setattr(deidentify_skin, "DeidentifyDialog", editor)
+    window = SimpleNamespace(
+        project=SimpleNamespace(skin="scalp", transforms={}),
+        model=SimpleNamespace(index_path=tmp_path / "applied.yaml"),
+    )
+    MainWindow.open_deidentify_skin(window)
+    editor.assert_called_once_with(tmp_path / "applied.yaml", "scalp", parent=window)
+    dialog.exec.assert_called_once()
+
+
+def test_skin_editor_is_in_edit_model_menu(app):
+    from bemfmm.gui.ui_main_window import Ui_MainWindow
+
+    window = QMainWindow()
+    ui = Ui_MainWindow()
+    ui.setupUi(window)
+    assert ui.menuEditModel.menuAction() in ui.menuEdit.actions()
+    assert ui.actionDeidentifySkin in ui.menuEditModel.actions()
+    assert ui.actionDeidentifySkin not in ui.menuFile.actions()
+    assert not ui.actionDeidentifySkin.isEnabled()
+    assert window.findChild(QPushButton, "deidentifySkinButton") is None
+
+
+def test_mesh_transform_is_opened_from_edit_model_menu(app, monkeypatch, tmp_path):
+    from bemfmm.project import copy_project, sphere_project
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = copy_project(sphere_project(), tmp_path / "sphere")
+    window = MainWindow(tissue_index=project.index_path, no_3d=True)
+    assert window.ui.menuEditModel.menuAction() in window.ui.menuEdit.actions()
+    assert window.ui.actionMoveMeshes in window.ui.menuEditModel.actions()
+    assert window.findChild(QPushButton, "moveMeshesButton") is None
+    window.ui.sideTabs.setCurrentWidget(window.ui.stimulationTab)
+    window.ui.actionMoveMeshes.trigger()
+    assert window.ui.sideTabs.currentWidget() is window.ui.modelTab
+    assert window.mesh_transform_dialog.isVisible()
+    assert not window.mesh_transform_dialog.enabled.isChecked()
+    window.mesh_transform_dialog.close()
+    window.close()
 
 
 def test_charge_density_display_scale_uses_prefix_for_magnitude():
@@ -320,6 +753,7 @@ def test_coil_tissue_controls_mirror_model_without_changing_placement(app):
     window = SimpleNamespace(
         ui=SimpleNamespace(displayLayout=model_layout, coilDisplayButton=Mock()),
         model=SimpleNamespace(names=["skin", "brain"]),
+        project=SimpleNamespace(tissue_groups={}),
         tissue_display_dialog=dialog,
         apply_display=Mock(),
         apply_surface_styles=Mock(),

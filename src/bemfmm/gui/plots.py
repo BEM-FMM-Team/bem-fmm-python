@@ -2,6 +2,7 @@ import numpy as np
 from matplotlib import rc_context
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -13,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from bemfmm.plot.slice import draw_efield_slice
+from bemfmm.plot.slice import draw_efield_slice, slice_tissue_color
 
 from .viewport import electrode_color
 
@@ -167,7 +168,18 @@ def draw_currents(figure, electrodes):
     ax.set_ylabel("Current (mA)")
 
 
-def draw_slices(figure, data, index, color, cmap, outside, scale):
+def draw_slices(
+    figure,
+    data,
+    index,
+    color,
+    cmap,
+    outside,
+    scale,
+    hidden_outlines=None,
+    hidden_labels=None,
+    show_labels=True,
+):
     # the slice at index, or all of them when index is None
     if data is None or not data["slices"]:
         return draw_message(figure, "No slices for this result, press Compute slices")
@@ -192,5 +204,36 @@ def draw_slices(figure, data, index, color, cmap, outside, scale):
             cmap=cmap,
             outside=outside,
             tissue_colors=data.get("tissue_colors"),
+            hidden_outlines=hidden_outlines,
+            show_legend=False,
             **scale,
         )
+    if show_labels and data["tissues"]:
+        indices = sorted({int(i) for item in slices for i in item.ci})
+        indices = [
+            i
+            for i in indices
+            if 0 <= i < len(data["tissues"])
+            and data["tissues"][i] not in (hidden_labels or set())
+        ]
+        if indices:
+            colors = data.get("tissue_colors")
+            handles = [
+                Line2D(
+                    [0],
+                    [0],
+                    color=slice_tissue_color(
+                        i, data["tissues"], colors, len(data["tissues"])
+                    ),
+                    lw=2,
+                )
+                for i in indices
+            ]
+            legend = figure.legend(
+                handles,
+                [data["tissues"][i] for i in indices],
+                loc="outside right upper",
+                fontsize=min(legend_size, figure.get_figheight() * 36 / len(indices)),
+            )
+            for text in legend.get_texts():
+                text.set_color(color)

@@ -5,6 +5,7 @@ Files written for a result: exported fields and E-field slices
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from matplotlib.figure import Figure
 from scipy.io import loadmat
 
@@ -115,6 +116,86 @@ def test_slices_roundtrip(tmp_path):
     # on the log scale the colorbar labels map back to the range in V/m
     grid, low, high, to_field = slice_image(slices[0], limits=(2, 5), factor=0.1)
     np.testing.assert_allclose(to_field(np.array([low, high])), [2, 5])
+
+
+def test_slice_outlines_and_side_labels_are_independent():
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.collections import LineCollection
+
+    from bemfmm.gui.plots import draw_slices
+
+    plane = Plane((0, 1, 0), (0, 0, 0))
+    data = {
+        "slices": [fake_slice(plane)],
+        "tissues": ["skin", "gm"],
+        "tissue_colors": {},
+    }
+    figure = Figure(figsize=(10, 6), layout="constrained")
+    canvas = FigureCanvasAgg(figure)
+    draw_slices(
+        figure,
+        data,
+        None,
+        "black",
+        "viridis",
+        True,
+        {"log": False},
+        hidden_outlines={"skin"},
+        hidden_labels={"gm"},
+    )
+    canvas.draw()
+    ax = figure.axes[0]
+    outlines = [item for item in ax.collections if isinstance(item, LineCollection)]
+    assert len(outlines) == 1
+    assert [text.get_text() for text in figure.legends[0].get_texts()] == ["skin"]
+    assert figure.legends[0].get_window_extent().x0 > ax.get_window_extent().x1
+
+    figure.clear()
+    draw_slices(
+        figure,
+        data,
+        None,
+        "black",
+        "viridis",
+        True,
+        {"log": False},
+        show_labels=False,
+    )
+    assert not figure.legends
+    assert (
+        len(
+            [
+                item
+                for item in figure.axes[0].collections
+                if isinstance(item, LineCollection)
+            ]
+        )
+        == 2
+    )
+
+
+@pytest.mark.parametrize("size", [(8, 6), (6, 4)])
+def test_many_slice_labels_fit_beside_plots(size):
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    from bemfmm.gui.plots import draw_slices
+
+    plane = Plane((0, 1, 0), (0, 0, 0))
+    data_slice = fake_slice(plane)
+    data_slice.edges = np.tile(data_slice.edges[:1], (40, 1))
+    data_slice.ci = np.arange(40)
+    data = {
+        "slices": [data_slice] * 3,
+        "tissues": [f"Cerebellum_white_matter_{i:02}" for i in range(40)],
+    }
+    figure = Figure(figsize=size, layout="constrained")
+    canvas = FigureCanvasAgg(figure)
+    draw_slices(figure, data, None, "black", "viridis", True, {"log": False})
+    canvas.draw()
+    legend = figure.legends[0].get_window_extent()
+    axes = [ax for ax in figure.axes if ax.get_title()]
+    assert legend.x0 >= max(ax.get_window_extent().x1 for ax in axes)
+    assert 0 <= legend.y0 and legend.y1 <= figure.bbox.y1
 
 
 def test_old_slices_file(tmp_path):

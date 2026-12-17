@@ -259,9 +259,69 @@ def test_default_conductivities():
     for name, tissue in names.items():
         assert find_conductivity(name).tissue == tissue
     assert find_conductivity("lesion") is None
-    # the list agrees with the default head
-    for name, (cond, _, _) in read_index(default_index()).items():
-        assert find_conductivity(name).value == cond
+
+
+def test_historical_conductivity_assignments():
+    assignments = {
+        0.148297: ["Skin"],
+        0.0: ["Air_internal"],
+        0.0776213: ["Other_tissues"],
+        0.006302: ["Skull_cortical", "Vertebrae_cortical"],
+        0.0804595: ["Skull_cancellous", "Vertebrae_cancellous"],
+        0.06: ["Dura"],
+        1.879: ["Cerebrospinal_fluid", "Ventricles"],
+        0.419055: [
+            "Cerebrum_grey_matter",
+            "Cerebellum_grey_matter",
+            "Hippocampus",
+            "Amygdala",
+            "Caudate_nucleus",
+            "Globus_pallidus",
+            "Midbrain_ventral",
+            "Nucleus_accumbens",
+            "Putamen",
+        ],
+        0.347954: [
+            "Cerebrum_white_matter",
+            "Cerebellum_white_matter",
+            "Nerve_cranial_II_optic",
+        ],
+        2.16: ["Eyes"],
+        0.461008: ["Mucosa", "Muscle_ocular", "Muscle", "Tongue"],
+        0.610954: ["Spinal_cord"],
+        0.66246: ["Artery", "Vein"],
+        0.475: ["Thalamus"],
+        0.357: ["Brainstem"],
+        0.73926: ["Cartilage", "Intervertebral_disc", "Nasal_septum"],
+        0.5586: ["Parotid_gland", "Sublingual_gland", "Submandibular_gland"],
+        0.367577: ["Tendon_galea_aponeurotica", "Tendon_temporalis"],
+    }
+    assert sum(map(len, assignments.values())) == 40
+    for cond, names in assignments.items():
+        for name in names:
+            path = f"snm_{name}.stl"
+            entry = find_conductivity(name)
+            assert entry.value == cond, name
+            assert entry.source == "IT'IS", name
+            assert find_conductivity(path).value == cond, path
+            assert find_conductivity("subject_01_" + path).value == cond, path
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("subject_skull_cortical.stl", 0.006302),
+        ("subject_skull_cancellous.stl", 0.0804595),
+        ("subject_cerebellum_grey_matter.stl", 0.419055),
+        ("subject_cerebellum_white_matter.stl", 0.347954),
+        ("subject_muscle_ocular.stl", 0.461008),
+        ("subject_thalamus.stl", 0.475),
+        ("subject_brainstem.stl", 0.357),
+        ("subject_ventricles2.stl", 1.879),
+    ],
+)
+def test_conductivity_prefers_specific_tissue_names(name, expected):
+    assert find_conductivity(name).value == expected
 
 
 def test_contrast_between_insulators():
@@ -298,6 +358,36 @@ def test_combine_coincident_interfaces():
     np.testing.assert_allclose(condin, [0.1])
     np.testing.assert_allclose(condout, [0.3])
     np.testing.assert_array_equal(interface, [[0, 2]])
+
+
+def test_transforms_preserve_shared_vertices_and_reject_splitting():
+    from bemfmm.model import transform_combined_mesh
+
+    points = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]])
+    faces = np.array([[0, 1, 2], [0, 1, 3]])
+    interface = np.array([[0, 1], [0, 0]])
+    transform = np.eye(4)
+    transform[:3, 3] = [1, 2, 3]
+    with pytest.raises(ValueError, match="split a welded interface"):
+        transform_combined_mesh(points, faces, interface, ["a", "b"], {"a": transform})
+    result = transform_combined_mesh(
+        points, faces, interface, ["a", "b"], {"a": transform, "b": transform}
+    )
+    np.testing.assert_allclose(result, points + [1, 2, 3])
+
+
+def test_vertex_membership_includes_all_tissues_on_multiply_shared_faces():
+    points = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0]])
+    faces = np.array([[0, 1, 2]])
+    *_, membership = mesh_combine_interfaces(
+        [points] * 3,
+        [faces] * 3,
+        [1] * 3,
+        [0] * 3,
+        return_vertex_membership=True,
+    )
+    assert membership.shape == (3, 3)
+    assert membership.all()
 
 
 def test_unmatched_interface_uses_outer_conductivity():

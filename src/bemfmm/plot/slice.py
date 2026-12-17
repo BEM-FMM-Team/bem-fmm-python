@@ -13,6 +13,15 @@ SLICE_ARRAYS = ("E_mag", "mask", "u", "v", "points_2d", "edges", "ci")
 LOG_FACTOR = 0.01
 
 
+def slice_tissue_color(index, tissue_list, tissue_colors, n_tissues):
+    colors = plt.cm.prism(np.linspace(0, 1, max(n_tissues, 1)))
+    if tissue_list and index < len(tissue_list):
+        return (tissue_colors or {}).get(
+            tissue_list[index], colors[index % len(colors)]
+        )
+    return colors[index % len(colors)]
+
+
 def log_modulus(
     temp: np.ndarray, th1: float, th2: float, factor: float = LOG_FACTOR
 ) -> tuple[np.ndarray, float, float, float]:
@@ -70,6 +79,9 @@ def draw_efield_slice(
     factor: float = LOG_FACTOR,
     limits: tuple[float, float] | None = None,
     tissue_colors: dict[str, list[float] | str] | None = None,
+    hidden_outlines: set[str] | None = None,
+    hidden_labels: set[str] | None = None,
+    show_legend: bool = True,
 ):
     """
     Draws one slice into ax, color is used for the labels and ticks outside the
@@ -108,19 +120,22 @@ def draw_efield_slice(
             transform=ax.transAxes,
         )
 
-    n_tissues = len(tissue_list) if tissue_list else int(np.max(result.ci)) + 1
-    default_tissue_colors = plt.cm.prism(np.linspace(0, 1, max(n_tissues, 1)))
+    n_tissues = (
+        len(tissue_list)
+        if tissue_list
+        else (int(np.max(result.ci)) + 1 if len(result.ci) else 0)
+    )
 
     def tissue_color(index):
-        if tissue_list and index < len(tissue_list):
-            return (tissue_colors or {}).get(
-                tissue_list[index], default_tissue_colors[index % n_tissues]
-            )
-        return default_tissue_colors[index % n_tissues]
+        return slice_tissue_color(index, tissue_list, tissue_colors, n_tissues)
 
     count = []
     for m in np.unique(result.ci).astype(int):
-        count.append(m)
+        name = tissue_list[m] if tissue_list and m < len(tissue_list) else str(m)
+        if name not in (hidden_labels or set()):
+            count.append(m)
+        if name in (hidden_outlines or set()):
+            continue
         col = tissue_color(m)
         # one collection per tissue, a line per edge is too slow to redraw
         segments = result.points_2d[result.edges[result.ci == m]]
@@ -146,10 +161,16 @@ def draw_efield_slice(
     ax.set_xticklabels([f"{v*1e3:.1f}" for v in ax.get_xticks()])
     ax.set_yticklabels([f"{v*1e3:.1f}" for v in ax.get_yticks()])
 
-    if tissue_list and count:
+    if show_legend and tissue_list and count:
         handles = [Line2D([0], [0], color=tissue_color(m), lw=2) for m in count]
         labels = [tissue_list[m] if m < len(tissue_list) else str(m) for m in count]
-        leg = ax.legend(handles, labels, loc="upper right", fontsize=legend_size)
+        leg = ax.legend(
+            handles,
+            labels,
+            loc="upper left",
+            bbox_to_anchor=(1.27, 1),
+            fontsize=legend_size,
+        )
         leg.get_frame().set_facecolor("black")
         leg.get_frame().set_edgecolor("white")
         for txt in leg.get_texts():

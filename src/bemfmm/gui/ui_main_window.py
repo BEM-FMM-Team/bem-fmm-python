@@ -106,6 +106,13 @@ class Ui_MainWindow(object):
         self.actionOpenIndex.setObjectName("actionOpenIndex")
         self.actionSaveIndexAs = QAction(MainWindow)
         self.actionSaveIndexAs.setObjectName("actionSaveIndexAs")
+        self.actionDeidentifySkin = QAction(MainWindow)
+        self.actionDeidentifySkin.setObjectName("actionDeidentifySkin")
+        self.actionDeidentifySkin.setEnabled(False)
+        self.actionMoveMeshes = QAction(MainWindow)
+        self.actionMoveMeshes.setObjectName("actionMoveMeshes")
+        self.actionTissueGroups = QAction(MainWindow)
+        self.actionTissueGroups.setObjectName("actionTissueGroups")
         self.actionOpenResult = QAction(MainWindow)
         self.actionOpenResult.setObjectName("actionOpenResult")
         self.actionExportFields = QAction(MainWindow)
@@ -197,6 +204,11 @@ class Ui_MainWindow(object):
         )
 
         self.projectLayout.addWidget(self.projectName)
+
+        self.smoothProjectCheck = QCheckBox(self.projectGroup)
+        self.smoothProjectCheck.setObjectName("smoothProjectCheck")
+
+        self.projectLayout.addWidget(self.smoothProjectCheck)
 
         self.projectSetupRow = QHBoxLayout()
         self.projectSetupRow.setObjectName("projectSetupRow")
@@ -1612,6 +1624,17 @@ class Ui_MainWindow(object):
 
         self.sliceControls.addWidget(self.sliceOutside)
 
+        self.sliceShowLabels = QCheckBox(self.slicesTab)
+        self.sliceShowLabels.setObjectName("sliceShowLabels")
+        self.sliceShowLabels.setChecked(True)
+
+        self.sliceControls.addWidget(self.sliceShowLabels)
+
+        self.sliceTissuesButton = QPushButton(self.slicesTab)
+        self.sliceTissuesButton.setObjectName("sliceTissuesButton")
+
+        self.sliceControls.addWidget(self.sliceTissuesButton)
+
         self.sliceInfo = QLabel(self.slicesTab)
         self.sliceInfo.setObjectName("sliceInfo")
         sizePolicy1.setHeightForWidth(self.sliceInfo.sizePolicy().hasHeightForWidth())
@@ -1720,6 +1743,8 @@ class Ui_MainWindow(object):
         self.menuFile.setObjectName("menuFile")
         self.menuEdit = QMenu(self.menubar)
         self.menuEdit.setObjectName("menuEdit")
+        self.menuEditModel = QMenu(self.menuEdit)
+        self.menuEditModel.setObjectName("menuEditModel")
         self.menuMode = QMenu(self.menubar)
         self.menuMode.setObjectName("menuMode")
         self.menuView = QMenu(self.menubar)
@@ -1765,7 +1790,12 @@ class Ui_MainWindow(object):
         self.menuEdit.addAction(self.actionUndo)
         self.menuEdit.addAction(self.actionRedo)
         self.menuEdit.addSeparator()
+        self.menuEdit.addAction(self.menuEditModel.menuAction())
+        self.menuEdit.addSeparator()
         self.menuEdit.addAction(self.actionSettings)
+        self.menuEditModel.addAction(self.actionDeidentifySkin)
+        self.menuEditModel.addAction(self.actionMoveMeshes)
+        self.menuEditModel.addAction(self.actionTissueGroups)
         self.menuMode.addAction(self.actionModeTMS)
         self.menuMode.addAction(self.actionModeTDCS)
         self.menuView.addAction(self.actionViewTop)
@@ -1870,6 +1900,31 @@ class Ui_MainWindow(object):
         )
         self.actionSaveIndexAs.setText(
             QCoreApplication.translate("MainWindow", "Save tissue index as...", None)
+        )
+        self.actionDeidentifySkin.setText(
+            QCoreApplication.translate("MainWindow", "Deidentify skin...", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.actionDeidentifySkin.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Open the interactive skin editor and save a separate mesh",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.actionMoveMeshes.setText(
+            QCoreApplication.translate("MainWindow", "Move / rotate meshes...", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.actionMoveMeshes.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Move or rotate selected tissues together", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.actionTissueGroups.setText(
+            QCoreApplication.translate("MainWindow", "Tissue groups...", None)
         )
         self.actionOpenResult.setText(
             QCoreApplication.translate("MainWindow", "Open &result...", None)
@@ -2055,6 +2110,18 @@ class Ui_MainWindow(object):
             QCoreApplication.translate("MainWindow", "Project", None)
         )
         self.projectName.setText(QCoreApplication.translate("MainWindow", "-", None))
+        # if QT_CONFIG(tooltip)
+        self.smoothProjectCheck.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Apply Taubin smoothing after combining the mesh; shared interfaces remain welded",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.smoothProjectCheck.setText(
+            QCoreApplication.translate("MainWindow", "Smooth model on load", None)
+        )
         self.projectSetupLabel.setText(
             QCoreApplication.translate("MainWindow", "Setups", None)
         )
@@ -2854,6 +2921,19 @@ class Ui_MainWindow(object):
         self.sliceOutside.setText(
             QCoreApplication.translate("MainWindow", "Show outside the head", None)
         )
+        self.sliceShowLabels.setText(
+            QCoreApplication.translate("MainWindow", "Show labels", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.sliceTissuesButton.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Select tissue outlines and labels independently", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.sliceTissuesButton.setText(
+            QCoreApplication.translate("MainWindow", "Tissues...", None)
+        )
         self.sliceInfo.setText("")
         # if QT_CONFIG(tooltip)
         self.computeSlicesButton.setToolTip(
@@ -2926,6 +3006,9 @@ class Ui_MainWindow(object):
         )
         self.menuFile.setTitle(QCoreApplication.translate("MainWindow", "&File", None))
         self.menuEdit.setTitle(QCoreApplication.translate("MainWindow", "&Edit", None))
+        self.menuEditModel.setTitle(
+            QCoreApplication.translate("MainWindow", "Model", None)
+        )
         self.menuMode.setTitle(QCoreApplication.translate("MainWindow", "&Mode", None))
         self.menuView.setTitle(QCoreApplication.translate("MainWindow", "&View", None))
         self.menuRun.setTitle(QCoreApplication.translate("MainWindow", "&Run", None))

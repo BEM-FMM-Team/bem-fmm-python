@@ -1,4 +1,5 @@
 import hashlib
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -120,6 +121,65 @@ def write_index(index_path, shells):
     index_path.write_text("\n".join(lines) + "\n")
 
 
+def validate_transforms(transforms, names=None):
+    if not isinstance(transforms, dict):
+        raise ValueError("transforms must map tissue names to 4x4 matrices")
+    result = {}
+    for name, value in transforms.items():
+        if not isinstance(name, str) or (names is not None and name not in names):
+            raise ValueError(f"Transform refers to an unknown tissue: {name}")
+        try:
+            matrix = np.asarray(value, dtype=float)
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"Invalid transform for {name}") from error
+        if (
+            matrix.shape != (4, 4)
+            or not np.isfinite(matrix).all()
+            or not np.allclose(matrix[3], [0, 0, 0, 1], atol=1e-10, rtol=0)
+            or not np.allclose(
+                matrix[:3, :3].T @ matrix[:3, :3], np.eye(3), atol=1e-8, rtol=0
+            )
+            or not np.isclose(np.linalg.det(matrix[:3, :3]), 1, atol=1e-8, rtol=0)
+        ):
+            raise ValueError(f"Transform for {name} must be a rigid 4x4 matrix")
+        result[name] = matrix.tolist()
+    return result
+
+
+def transform_combined_mesh(
+    points, faces, interface, names, transforms, membership=None
+):
+    """Move welded vertices once, rejecting inconsistent tissue transforms."""
+    transforms = validate_transforms(transforms, names)
+    if not transforms:
+        return points
+    identity = np.eye(4)
+    matrices = []
+    matrix_ids = {}
+    assigned = np.full(len(points), -1, dtype=np.int32)
+    for i, name in enumerate(names):
+        matrix = np.asarray(transforms.get(name, identity), dtype=float)
+        key = tuple(matrix.ravel())
+        if key not in matrix_ids:
+            matrix_ids[key] = len(matrices)
+            matrices.append(matrix)
+        matrix_id = matrix_ids[key]
+        used = (
+            np.flatnonzero(membership[:, i])
+            if membership is not None
+            else np.unique(faces[np.any(interface == i, axis=1)])
+        )
+        previous = assigned[used]
+        if np.any((previous >= 0) & (previous != matrix_id)):
+            raise ValueError(f"Transform for {name} would split a welded interface")
+        assigned[used] = matrix_id
+    result = points.copy()
+    for matrix_id, matrix in enumerate(matrices):
+        mask = assigned == matrix_id
+        result[mask] = points[mask] @ matrix[:3, :3].T + matrix[:3, 3]
+    return result
+
+
 @dataclass
 class HeadModel:
     """
@@ -154,6 +214,8 @@ class HeadModel:
     deduplicate_interfaces: bool = False
     tissue_colors: dict[str, list[float] | str] = field(default_factory=dict)
     smooth_nonmanifold: bool = False
+    transforms: dict[str, list[list[float]]] = field(default_factory=dict)
+    vertex_membership: np.ndarray = field(repr=False, default=None)
 
     @classmethod
     def load(
@@ -164,6 +226,7 @@ class HeadModel:
         deduplicate_interfaces=None,
         tissue_colors=None,
         smooth_nonmanifold=None,
+        transforms=None,
     ):
         index_path = Path(index_path) if index_path else default_index()
         if (
@@ -171,6 +234,7 @@ class HeadModel:
             or deduplicate_interfaces is None
             or tissue_colors is None
             or smooth_nonmanifold is None
+            or transforms is None
         ):
             from bemfmm.project import Project
 
@@ -183,6 +247,8 @@ class HeadModel:
                 tissue_colors = project.tissue_colors
             if smooth_nonmanifold is None:
                 smooth_nonmanifold = project.smooth_nonmanifold
+            if transforms is None:
+                transforms = project.transforms
         shells = read_index(index_path)
 
         for name, (_, outside, _) in shells.items():
@@ -217,12 +283,25 @@ class HeadModel:
             if verbose:
                 print(f"Loaded: {path}")
 
-        combine = (
-            mesh_combine_interfaces if deduplicate_interfaces else mesh_combine_simple
-        )
-        P, t, normals, condin, condout, interface = combine(
-            Pcell, tcell, condinner, condouter
-        )
+        if deduplicate_interfaces:
+            P, t, normals, condin, condout, interface, membership = (
+                mesh_combine_interfaces(
+                    Pcell, tcell, condinner, condouter, return_vertex_membership=True
+                )
+            )
+        else:
+            P, t, normals, condin, condout, interface = mesh_combine_simple(
+                Pcell, tcell, condinner, condouter
+            )
+            membership = np.zeros((len(P), len(shells)), dtype=bool)
+            for i in range(len(shells)):
+                membership[np.unique(t[interface[:, 0] == i]), i] = True
+        transforms = validate_transforms(transforms, shells)
+        if transforms:
+            P = transform_combined_mesh(
+                P, t, interface, list(shells), transforms, membership
+            )
+            normals = mesh_normals(P, t)
         if smooth_nonmanifold:
             P = mesh_taubin_smooth_nonmanifold(P, t)
             smoothed_normals = mesh_normals(P, t)
@@ -268,6 +347,8 @@ class HeadModel:
             deduplicate_interfaces=deduplicate_interfaces,
             tissue_colors=dict(tissue_colors or {}),
             smooth_nonmanifold=smooth_nonmanifold,
+            transforms=transforms,
+            vertex_membership=membership,
         )
 
     @property
@@ -323,4 +404,6 @@ class HeadModel:
                 )
             )
         )
+        if self.transforms:
+            h.update(json.dumps(self.transforms, sort_keys=True).encode())
         return h.hexdigest()

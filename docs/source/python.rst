@@ -38,7 +38,7 @@ tissue index files.
 
     from bemfmm.conductivity import conductivity, find_conductivity
 
-    conductivity("sub01_scalp.stl")    # 0.465, 0.3 when the name is not listed
+    conductivity("sub01_scalp.stl")    # 0.148297, 0.3 when the name is not listed
     find_conductivity("lh.pial")       # tissue gm, value, aliases and source
 
 TMS

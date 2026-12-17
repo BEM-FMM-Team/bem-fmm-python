@@ -42,7 +42,7 @@
      <item>
       <widget class="QPushButton" name="newProjectButton">
        <property name="toolTip">
-        <string>A new project from closed surface meshes, nested by which contains which</string>
+        <string>A new project from nested or shared-interface surface meshes</string>
        </property>
        <property name="text">
         <string>New from surfaces...</string>

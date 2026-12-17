@@ -2,6 +2,7 @@ import shutil
 import sys
 import tempfile
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -64,6 +65,7 @@ from .dialogs import (
     ExportDialog,
     ProjectDialog,
     SettingsDialog,
+    SliceTissueDialog,
     TissueDisplayDialog,
     empty_folder,
     last_project,
@@ -201,6 +203,8 @@ class MainWindow(QMainWindow):
         self.result_dir = None
         self.mode_results = {}  # result folder last shown in each mode
         self.slices = None
+        self.slice_hidden_outlines = set()
+        self.slice_hidden_labels = set()
 
         self.updating = False
         self.edit_session = None
@@ -222,6 +226,8 @@ class MainWindow(QMainWindow):
         self.placing_electrode = False
         self.display = {}
         self.tissue_display_dialog = None
+        self.mesh_transform_dialog = None
+        self.transforming_meshes = False
         self.run_started = datetime.now()
         self.solver_settings = {m: p["Default"] for m, p in SOLVER_PRESETS.items()}
         self.field_drawn = False
@@ -412,6 +418,8 @@ class MainWindow(QMainWindow):
         ui.openProjectButton.clicked.connect(self.open_project_dialog)
         ui.newProjectButton.clicked.connect(self.new_project)
         ui.copyProjectButton.clicked.connect(self.copy_project_dialog)
+        ui.smoothProjectCheck.toggled.connect(self.set_project_smoothing)
+        ui.actionDeidentifySkin.triggered.connect(self.open_deidentify_skin)
         ui.openProjectSetupButton.clicked.connect(self.open_project_setup)
         ui.actionOpenSetup.triggered.connect(self.open_setup_dialog)
         ui.actionSaveSetup.triggered.connect(self.save_setup)
@@ -448,6 +456,8 @@ class MainWindow(QMainWindow):
         ui.openIndexButton.clicked.connect(self.open_index_dialog)
         ui.addTissueButton.clicked.connect(self.add_tissue)
         ui.removeTissueButton.clicked.connect(self.remove_tissue)
+        ui.actionMoveMeshes.triggered.connect(self.open_mesh_transform)
+        ui.actionTissueGroups.triggered.connect(self.open_tissue_groups)
         ui.defaultConductivityButton.clicked.connect(self.default_conductivities)
         ui.saveIndexButton.clicked.connect(self.save_index_as)
         ui.applyIndexButton.clicked.connect(self.apply_index)
@@ -555,6 +565,8 @@ class MainWindow(QMainWindow):
         ui.sliceColormap.currentIndexChanged.connect(self.plots["slices"].refresh)
         ui.sliceOutside.toggled.connect(self.plots["slices"].refresh)
         ui.sliceScale.currentIndexChanged.connect(self.slice_scale_changed)
+        ui.sliceShowLabels.toggled.connect(lambda: self.plots["slices"].refresh())
+        ui.sliceTissuesButton.clicked.connect(self.choose_slice_tissues)
         ui.sliceLogFactor.valueChanged.connect(self.plots["slices"].refresh)
         ui.sliceAutoRange.toggled.connect(self.slice_auto_range_toggled)
         ui.sliceMin.valueChanged.connect(self.slice_range_changed)
@@ -601,6 +613,16 @@ class MainWindow(QMainWindow):
                 "<br>Read only: runs go to the output folder of the Settings. "
                 "Copy it to keep setups and runs in the project."
             )
+        ui.smoothProjectCheck.blockSignals(True)
+        ui.smoothProjectCheck.setChecked(project.smooth_nonmanifold)
+        ui.smoothProjectCheck.blockSignals(False)
+        ui.smoothProjectCheck.setEnabled(not project.read_only)
+        ui.actionDeidentifySkin.setEnabled(self.viewport.available)
+        ui.smoothProjectCheck.setToolTip(
+            "Copy this read-only project to change smoothing."
+            if project.read_only
+            else "Apply Taubin smoothing after combining the mesh; shared interfaces remain welded."
+        )
         ui.projectName.setText(text)
         if project.deduplicate_interfaces:
             ui.tissueHint.setText(
@@ -689,20 +711,72 @@ class MainWindow(QMainWindow):
             return
         self.open_project(copy)
 
-    def apply_model(self, index_path):
+    def open_deidentify_skin(self):
+        if self.project is None or self.model is None:
+            return
+        if self.project.transforms:
+            QMessageBox.information(
+                self,
+                "Skin editor",
+                "The skin editor shows the original mesh coordinates, without the "
+                "project's transforms or model smoothing. Its output is a separate mesh.",
+            )
+        from .deidentify_skin import DeidentifyDialog
+
+        try:
+            with busy():
+                dialog = DeidentifyDialog(
+                    self.model.index_path, self.project.skin, parent=self
+                )
+        except (OSError, ValueError, RuntimeError) as error:
+            QMessageBox.warning(self, "Could not open skin editor", str(error))
+            return
+        dialog.exec()
+
+    def set_project_smoothing(self, enabled):
+        if self.project is None or self.model is None:
+            return
+        if self.runner.running or self.index_dirty:
+            QMessageBox.information(
+                self,
+                "Model smoothing",
+                "Finish the running solve and apply or undo tissue edits before changing smoothing.",
+            )
+            self.show_project()
+            return
+        candidate = replace(self.project, smooth_nonmanifold=enabled)
+        index_path = self.model.index_path
+        self.ui.smoothProjectCheck.setEnabled(False)
+        try:
+            with busy():
+                model = candidate.model(index_path=index_path)
+                candidate.save()
+        except (OSError, ValueError, RuntimeError) as error:
+            QMessageBox.warning(self, "Could not change smoothing", str(error))
+            self.show_project()
+            return
+        self.project = candidate
+        self.apply_model(index_path, model=model)
+        self.show_project()
+
+    def apply_model(self, index_path, model=None):
         start = datetime.now()
         heights = self.coil_heights() if self.model is not None else {}
         try:
             with busy():
                 self.statusBar().showMessage(f"Loading {index_path}")
                 QApplication.processEvents()
-                project = self.project or Project.for_index(index_path)
-                model = project.model(index_path=index_path, verbose=False)
+                if model is None:
+                    project = self.project or Project.for_index(index_path)
+                    model = project.model(index_path=index_path, verbose=False)
         except (OSError, ValueError, RuntimeError) as error:
             QMessageBox.warning(self, "Could not load the model", str(error))
             self.statusBar().clearMessage()
             return False
 
+        if self.mesh_transform_dialog is not None and not self.transforming_meshes:
+            self.mesh_transform_dialog.close()
+            self.mesh_transform_dialog = None
         self.model = model
         names = model.names
         ui = self.ui
@@ -916,17 +990,9 @@ class MainWindow(QMainWindow):
     def default_conductivities(self):
         # one undo step, tissues not in the list keep their value
         shells, unknown = {}, []
-        project_shells = (
-            read_index(self.project.index_path)
-            if self.project and self.project.deduplicate_interfaces
-            else {}
-        )
         for name, (cond, outside, path) in self.read_tissue_table().items():
-            if name in project_shells:
-                default = project_shells[name][0]
-            else:
-                entry = find_conductivity(name)
-                default = entry.value if entry else None
+            entry = find_conductivity(name)
+            default = entry.value if entry else None
             if default is None:
                 unknown.append(name)
                 default = cond
@@ -951,6 +1017,103 @@ class MainWindow(QMainWindow):
             for name, (cond, outside, path) in shells.items()
         }
         self.commit_tissues(shells, refill=True)
+
+    def open_mesh_transform(self):
+        if self.project is None or self.model is None:
+            return
+        if self.project.read_only:
+            QMessageBox.information(
+                self, "Move meshes", "Copy this read-only project before moving meshes."
+            )
+            return
+        if (
+            self.runner.running
+            or self.index_dirty
+            or self.index_file is None
+            or self.index_file.resolve() != self.project.index_path.resolve()
+        ):
+            QMessageBox.information(
+                self,
+                "Move meshes",
+                "Finish the solve and open a saved project index without unapplied tissue edits before moving meshes.",
+            )
+            return
+        from .mesh_transform import MeshTransformDialog
+
+        self.ui.sideTabs.setCurrentWidget(self.ui.modelTab)
+        if self.mesh_transform_dialog is None:
+            self.mesh_transform_dialog = MeshTransformDialog(self)
+        self.mesh_transform_dialog.show()
+        self.mesh_transform_dialog.raise_()
+        self.mesh_transform_dialog.activateWindow()
+
+    def open_tissue_groups(self):
+        if self.project is None or self.model is None:
+            return
+        from .tissue_groups import TissueGroupsDialog
+
+        if self.mesh_transform_dialog is not None:
+            self.mesh_transform_dialog.close()
+            self.mesh_transform_dialog = None
+        TissueGroupsDialog(self).exec()
+
+    def move_meshes(self, names, delta):
+        from .mesh_transform import connected_unselected
+        from bemfmm.model import validate_transforms
+
+        if (
+            self.runner.running
+            or self.index_dirty
+            or self.index_file is None
+            or self.index_file.resolve() != self.project.index_path.resolve()
+            or self.project.read_only
+        ):
+            QMessageBox.warning(
+                self, "Move meshes", "The project is not ready to be changed."
+            )
+            return False
+        try:
+            validate_transforms({"increment": delta}, ["increment"])
+            if not names or not set(names).issubset(self.model.names):
+                raise ValueError("Select valid tissues to move.")
+            blocked = connected_unselected(self.model, names)
+            if blocked:
+                raise ValueError("Select all tissues connected by welded vertices.")
+            if np.allclose(delta, np.eye(4), atol=1e-12, rtol=0):
+                return True
+            transforms = dict(self.project.transforms)
+            for name in names:
+                previous = np.asarray(transforms.get(name, np.eye(4)))
+                combined = delta @ previous
+                if np.allclose(combined, np.eye(4), atol=1e-12, rtol=0):
+                    transforms.pop(name, None)
+                else:
+                    transforms[name] = combined.tolist()
+            candidate = replace(self.project, transforms=transforms)
+            with busy():
+                model = candidate.model(index_path=self.model.index_path)
+                candidate.save()
+        except (OSError, ValueError, RuntimeError) as error:
+            QMessageBox.warning(self, "Could not move meshes", str(error))
+            return False
+        display = {
+            name: (checkbox.isChecked(), slider.value())
+            for name, (checkbox, slider) in self.display.items()
+        }
+        self.project = candidate
+        self.viewport.clear_mesh_transform()
+        self.transforming_meshes = True
+        try:
+            self.apply_model(model.index_path, model=model)
+            for name, (visible, opacity) in display.items():
+                if name in self.display:
+                    checkbox, slider = self.display[name]
+                    checkbox.setChecked(visible)
+                    slider.setValue(opacity)
+        finally:
+            self.transforming_meshes = False
+        self.show_project()
+        return True
 
     def apply_index(self):
         shells = self.read_tissue_table()
@@ -1017,11 +1180,13 @@ class MainWindow(QMainWindow):
         self.ui.coilDisplayButton.setEnabled(bool(self.display))
         if self.tissue_display_dialog is not None:
             self.tissue_display_dialog.set_tissues(self.display)
+            self.tissue_display_dialog.set_groups(self.project.tissue_groups)
 
     def show_tissue_display(self):
         if self.tissue_display_dialog is None:
             self.tissue_display_dialog = TissueDisplayDialog(self)
             self.tissue_display_dialog.set_tissues(self.display)
+        self.tissue_display_dialog.set_groups(self.project.tissue_groups)
         self.tissue_display_dialog.show()
         self.tissue_display_dialog.raise_()
         self.tissue_display_dialog.activateWindow()
@@ -2236,7 +2401,12 @@ class MainWindow(QMainWindow):
 
     def solver_index(self, run_dir):
         # the solver reads the index from disk, unsaved edits go with the run
-        if self.index_file is not None and not self.index_dirty:
+        if (
+            self.index_file is not None
+            and not self.index_dirty
+            and (self.project is None or self.index_file == self.project.index_path)
+            and (self.project is None or not self.project.transforms)
+        ):
             return str(self.index_file)
         path = run_dir / "tissue_index.yaml"
         write_index(path, self.applied_shells)
@@ -2249,6 +2419,8 @@ class MainWindow(QMainWindow):
                 deduplicate_interfaces=self.project.deduplicate_interfaces,
                 tissue_colors=dict(self.project.tissue_colors),
                 smooth_nonmanifold=self.project.smooth_nonmanifold,
+                transforms=self.project.transforms,
+                tissue_groups=self.project.tissue_groups,
             ).save()
         return str(path)
 
@@ -2740,6 +2912,11 @@ class MainWindow(QMainWindow):
 
     def tab_changed(self, index):
         ui = self.ui
+        if (
+            self.mesh_transform_dialog is not None
+            and ui.sideTabs.currentWidget() is not ui.modelTab
+        ):
+            self.mesh_transform_dialog.close()
         planes_tab = ui.sideTabs.currentWidget() is ui.planesTab
         if planes_tab:
             ui.viewTabs.setCurrentWidget(ui.sceneTab)
@@ -2778,7 +2955,23 @@ class MainWindow(QMainWindow):
             self.ui.sliceColormap.currentText(),
             self.slice_outside(),
             self.slice_scale(),
+            hidden_outlines=self.slice_hidden_outlines,
+            hidden_labels=self.slice_hidden_labels,
+            show_labels=self.ui.sliceShowLabels.isChecked(),
         )
+
+    def choose_slice_tissues(self):
+        if not self.slices:
+            return
+        dialog = SliceTissueDialog(
+            self.slices["tissues"],
+            self.slice_hidden_outlines,
+            self.slice_hidden_labels,
+            self,
+        )
+        if dialog.exec() == QDialog.Accepted:
+            self.slice_hidden_outlines, self.slice_hidden_labels = dialog.hidden()
+            self.plots["slices"].refresh()
 
     def slice_scale(self):
         # how the slices are drawn: log or linear, and the range

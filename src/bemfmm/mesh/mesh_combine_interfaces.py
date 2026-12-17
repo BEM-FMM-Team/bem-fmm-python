@@ -5,7 +5,9 @@ from .mesh_normals import mesh_normals
 from .mesh_reorient import mesh_reorient
 
 
-def mesh_combine_interfaces(Pcell, tcell, condinner, condouter, tol_v=1e-8):
+def mesh_combine_interfaces(
+    Pcell, tcell, condinner, condouter, tol_v=1e-8, return_vertex_membership=False
+):
     """Weld coincident surfaces and assign conductivities across shared faces."""
     count = len(tcell)
     if not count or len(Pcell) != count:
@@ -18,6 +20,7 @@ def mesh_combine_interfaces(Pcell, tcell, condinner, condouter, tol_v=1e-8):
         raise ValueError("tol_v must be positive")
 
     vertices, triangles, compartments = [], [], []
+    tissue_vertices = []
     vertex_offset = 0
     for compartment, (points, faces) in enumerate(zip(Pcell, tcell)):
         points = np.asarray(points, dtype=np.float64)
@@ -25,6 +28,8 @@ def mesh_combine_interfaces(Pcell, tcell, condinner, condouter, tol_v=1e-8):
         original_normals = mesh_normals(points, faces)
         points, faces, _ = mesh_fix(points, faces)
         faces = mesh_reorient(points, faces, original_normals)
+        if return_vertex_membership:
+            tissue_vertices.append(np.unique(faces) + vertex_offset)
         vertices.append(points)
         triangles.append(faces + vertex_offset)
         compartments.append(np.full(len(faces), compartment, dtype=np.int32))
@@ -80,4 +85,10 @@ def mesh_combine_interfaces(Pcell, tcell, condinner, condouter, tol_v=1e-8):
 
     interface = np.column_stack((kept, neighbor))
     normals = mesh_normals(points, faces)
-    return points, faces, normals, condin, condout, interface
+    result = (points, faces, normals, condin, condout, interface)
+    if return_vertex_membership:
+        membership = np.zeros((len(points), count), dtype=bool)
+        for i, vertices in enumerate(tissue_vertices):
+            membership[old_to_new[vertices], i] = True
+        return (*result, membership)
+    return result

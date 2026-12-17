@@ -79,6 +79,16 @@
              </widget>
             </item>
             <item>
+             <widget class="QCheckBox" name="smoothProjectCheck">
+              <property name="toolTip">
+               <string>Apply Taubin smoothing after combining the mesh; shared interfaces remain welded</string>
+              </property>
+              <property name="text">
+               <string>Smooth model on load</string>
+              </property>
+             </widget>
+            </item>
+            <item>
              <layout class="QHBoxLayout" name="projectSetupRow">
               <item>
                <widget class="QLabel" name="projectSetupLabel">
@@ -2041,6 +2051,26 @@
             </widget>
            </item>
            <item>
+            <widget class="QCheckBox" name="sliceShowLabels">
+             <property name="text">
+              <string>Show labels</string>
+             </property>
+             <property name="checked">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="sliceTissuesButton">
+             <property name="toolTip">
+              <string>Select tissue outlines and labels independently</string>
+             </property>
+             <property name="text">
+              <string>Tissues...</string>
+             </property>
+            </widget>
+           </item>
+           <item>
             <widget class="QLabel" name="sliceInfo">
              <property name="sizePolicy">
               <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
@@ -2226,8 +2256,18 @@
     <property name="title">
      <string>&amp;Edit</string>
     </property>
+    <widget class="QMenu" name="menuEditModel">
+     <property name="title">
+      <string>Model</string>
+     </property>
+     <addaction name="actionDeidentifySkin"/>
+     <addaction name="actionMoveMeshes"/>
+     <addaction name="actionTissueGroups"/>
+    </widget>
     <addaction name="actionUndo"/>
     <addaction name="actionRedo"/>
+    <addaction name="separator"/>
+    <addaction name="menuEditModel"/>
     <addaction name="separator"/>
     <addaction name="actionSettings"/>
    </widget>
@@ -2372,6 +2412,30 @@
   <action name="actionSaveIndexAs">
    <property name="text">
     <string>Save tissue index as...</string>
+   </property>
+  </action>
+  <action name="actionDeidentifySkin">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Deidentify skin...</string>
+   </property>
+   <property name="toolTip">
+    <string>Open the interactive skin editor and save a separate mesh</string>
+   </property>
+  </action>
+  <action name="actionMoveMeshes">
+   <property name="text">
+    <string>Move / rotate meshes...</string>
+   </property>
+   <property name="toolTip">
+    <string>Move or rotate selected tissues together</string>
+   </property>
+  </action>
+  <action name="actionTissueGroups">
+   <property name="text">
+    <string>Tissue groups...</string>
    </property>
   </action>
   <action name="actionOpenResult">

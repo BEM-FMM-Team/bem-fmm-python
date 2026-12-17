@@ -42,8 +42,7 @@ def normalize(name):
 def find_conductivity(name):
     """
     The list entry for a tissue or mesh file name, None when there is none. The
-    whole name is tried first, then its parts, so sub01_scalp finds skin and
-    lh.pial gm
+    whole name is tried first, then the longest matching sequence of parts.
     """
     names = {}
     for entry in default_conductivities().values():
@@ -52,9 +51,10 @@ def find_conductivity(name):
     name = normalize(name)
     if name in names:
         return names[name]
-    for part in name.split("_"):
-        # eyes2 is eyes
-        for key in (part, part.rstrip("0123456789")):
+    parts = [part.rstrip("0123456789") or part for part in name.split("_")]
+    for length in range(len(parts), 0, -1):
+        for start in range(len(parts) - length + 1):
+            key = "_".join(parts[start : start + length])
             if key in names:
                 return names[key]
     return None

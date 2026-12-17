@@ -3,7 +3,8 @@ from unittest.mock import Mock
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QEvent, QPoint
+from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtWidgets import QApplication
 from vtkmodules.vtkRenderingCore import vtkCamera, vtkRenderer, vtkTextActor
 
 from bemfmm.gui import viewport as viewport_module
@@ -30,6 +31,52 @@ def test_viewport_registers_camera_readout_without_legacy_renderer_api(monkeypat
 
     assert renderer.HasViewProp(viewport.camera_readout)
     assert not viewport.camera_readout.GetVisibility()
+
+
+def test_mesh_drag_moves_group_and_commits_on_release():
+    from vtkmodules.vtkRenderingCore import vtkActor
+
+    app = QApplication.instance() or QApplication([])
+    renderer = Mock()
+    renderer.GetDisplayPoint.return_value = (0, 0, 0.5)
+    renderer.GetWorldPoint.return_value = (0.025, 0.01, 0, 1)
+    picker = Mock()
+    picker.Pick.return_value = True
+    picker.GetPickPosition.return_value = (0, 0, 0)
+    actors = [vtkActor(), vtkActor()]
+    viewport = Viewport.__new__(Viewport)
+    viewport.plt = SimpleNamespace(renderer=renderer)
+    viewport.mesh_box = object()
+    viewport.mesh_drag = None
+    viewport.mesh_drag_picker = picker
+    viewport.mesh_drag_commit = Mock()
+    viewport.mesh_box_visibility = {"a": True, "b": False}
+    viewport.surfaces = {
+        "a": SimpleNamespace(actor=actors[0]),
+        "b": SimpleNamespace(actor=actors[1]),
+    }
+    viewport.render = Mock()
+    viewport._display = lambda event: event.pos
+    press = SimpleNamespace(
+        type=lambda: QEvent.MouseButtonPress, button=lambda: Qt.LeftButton, pos=(0, 0)
+    )
+    move = SimpleNamespace(type=lambda: QEvent.MouseMove, pos=(25, 10))
+    release = SimpleNamespace(
+        type=lambda: QEvent.MouseButtonRelease,
+        button=lambda: Qt.LeftButton,
+        pos=(25, 10),
+    )
+    assert viewport._on_mesh_mouse(press)
+    assert viewport._on_mesh_mouse(move)
+    assert actors[0].GetUserMatrix().GetElement(0, 3) != 0
+    assert actors[0].GetUserMatrix().GetElement(0, 3) == actors[
+        1
+    ].GetUserMatrix().GetElement(0, 3)
+    assert viewport._on_mesh_mouse(release)
+    app.processEvents()
+    delta = viewport.mesh_drag_commit.call_args.args[0]
+    assert delta[0, 3] != 0
+    np.testing.assert_allclose(delta[:3, :3], np.eye(3))
 
 
 @pytest.mark.parametrize(
@@ -107,6 +154,7 @@ def test_view_preset_sets_camera_orientation(name, position, up):
 def test_point_pick_can_be_limited_to_a_surface(actor_name, should_pick):
     viewport = Viewport.__new__(Viewport)
     viewport.press2d = (10, 20)
+    viewport.mesh_box = None
     viewport.target_surface = None
     viewport.point_pick = True
     viewport.point_pick_surface = "skin"

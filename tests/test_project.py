@@ -67,14 +67,101 @@ def test_new_project(tmp_path):
     assert (project.name, project.skin) == ("sphere", "scalp")
     shells = read_index(project.index_path)
     assert {t: (c, o) for t, (c, o, _) in shells.items()} == {
-        "scalp": (0.465, "FreeSpace"),
+        "scalp": (0.148297, "FreeSpace"),
         "skull": (0.01, "scalp"),
-        "cortex": (0.275, "skull"),
-        "white": (0.126, "cortex"),
+        "cortex": (0.419055, "skull"),
+        "white": (0.347954, "cortex"),
     }
     assert all(path.parent == project.root for _, _, path in shells.values())
     with pytest.raises(FileExistsError):
         new_project(tmp_path / "new", meshes)
+
+
+def test_new_shared_interface_project(tmp_path):
+    points = np.array([[0, 0, 0], [10, 0, 0], [0, 10, 0], [0, 0, 10]])
+    faces = np.array([[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]])
+    first = tmp_path / "skin.stl"
+    second = tmp_path / "muscle.stl"
+    vedo.Mesh([points, faces]).write(str(first))
+    other_points = points.copy()
+    other_points[3, 2] = -10
+    vedo.Mesh([other_points, faces[:, ::-1]]).write(str(second))
+
+    project, problems = new_project(
+        tmp_path / "shared", [first, second], skin="skin", shared_interfaces=True
+    )
+    assert problems == []
+    loaded = Project.load(project.root)
+    assert loaded.deduplicate_interfaces
+    assert loaded.skin == "skin"
+    shells = read_index(loaded.index_path)
+    assert all(row[1] == "FreeSpace" for row in shells.values())
+    assert shells["skin"][0] == 0.148297
+    assert shells["muscle"][0] == 0.461008
+    model = loaded.model()
+    assert model.num_facets == 7
+    assert np.count_nonzero(model.interface[:, 0] != model.interface[:, 1]) == 1
+    loaded.smooth_nonmanifold = True
+    smoothed = loaded.model()
+    np.testing.assert_array_equal(smoothed.t, model.t)
+    np.testing.assert_array_equal(smoothed.interface, model.interface)
+    np.testing.assert_array_equal(smoothed.condin, model.condin)
+    np.testing.assert_array_equal(smoothed.condout, model.condout)
+    with pytest.raises(ValueError, match="Select a skin"):
+        new_project(tmp_path / "bad", [first, second], shared_interfaces=True)
+
+
+def test_shared_transforms_persist_without_changing_original_meshes(tmp_path):
+    points = np.array([[0, 0, 0], [10, 0, 0], [0, 10, 0], [0, 0, 10]])
+    faces = np.array([[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]])
+    paths = [tmp_path / "skin.stl", tmp_path / "muscle.stl"]
+    vedo.Mesh([points, faces]).write(str(paths[0]))
+    points[3, 2] *= -1
+    vedo.Mesh([points, faces[:, ::-1]]).write(str(paths[1]))
+    project, _ = new_project(
+        tmp_path / "project", paths, skin="skin", shared_interfaces=True
+    )
+    before = project.model()
+    files = {path: path.read_bytes() for path in before.files}
+    matrix = np.eye(4)
+    matrix[:3, :3] = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
+    matrix[:3, 3] = [0.02, 0.03, -0.01]
+    project.transforms = {"skin": matrix.tolist()}
+    with pytest.raises(ValueError, match="split a welded interface"):
+        project.model()
+    project.transforms["muscle"] = matrix.tolist()
+    project.save()
+    loaded = Project.load(project.root)
+    after = loaded.model()
+    np.testing.assert_allclose(after.P, before.P @ matrix[:3, :3].T + matrix[:3, 3])
+    np.testing.assert_array_equal(after.t, before.t)
+    assert after.fingerprint() != before.fingerprint()
+    assert all(path.read_bytes() == contents for path, contents in files.items())
+    copied = copy_project(loaded, tmp_path / "copy")
+    np.testing.assert_allclose(copied.model().P, after.P)
+
+
+def test_project_rejects_non_rigid_transform(tmp_path):
+    import yaml
+
+    transform = np.eye(4)
+    transform[0, 0] = 1.000001
+    (tmp_path / PROJECT_FILE).write_text(
+        yaml.safe_dump({"transforms": {"skin": transform.tolist()}})
+    )
+    with pytest.raises(ValueError, match="rigid"):
+        Project.load(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "groups", [{"": ["skin"]}, {"group": []}, {"group": ["skin", "skin"]}, ["skin"]]
+)
+def test_project_rejects_invalid_tissue_groups(tmp_path, groups):
+    import yaml
+
+    (tmp_path / PROJECT_FILE).write_text(yaml.safe_dump({"tissue_groups": groups}))
+    with pytest.raises(ValueError, match="tissue_groups"):
+        Project.load(tmp_path)
 
 
 def test_copy_project(tmp_path):

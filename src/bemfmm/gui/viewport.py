@@ -110,6 +110,12 @@ class Viewport:
         self.incident_bar = None
         self.incident_cmap = "viridis"
         self.size = 0.2
+        self.mesh_box = None
+        self.mesh_axes = None
+        self.mesh_box_visibility = {}
+        self.mesh_drag = None
+        self.mesh_drag_picker = None
+        self.mesh_drag_commit = None
 
         self.picker = vtkCellPicker()
         self.picker.PickFromListOn()
@@ -223,6 +229,88 @@ class Viewport:
         self.size = 2.5 * self.half
         self._set_axes()
         self.reset_view()
+
+    def clear_mesh_transform(self):
+        if self.mesh_box is None:
+            return
+        self.mesh_box.Off()
+        self.mesh_box = None
+        self.mesh_drag = None
+        self.mesh_drag_picker = None
+        self.mesh_drag_commit = None
+        if self.mesh_axes is not None:
+            self.plt.renderer.RemoveActor(self.mesh_axes)
+            self.mesh_axes = None
+        for name, visible in self.mesh_box_visibility.items():
+            if name in self.surfaces:
+                self.surfaces[name].actor.SetUserMatrix(None)
+                self.surfaces[name].actor.SetVisibility(visible)
+        self.mesh_box_visibility = {}
+        self.render()
+
+    def set_mesh_transform(self, names, minimum, maximum, rotate, on_commit):
+        from PySide6.QtCore import QTimer
+        from vtkmodules.vtkCommonTransforms import vtkTransform
+        from vtkmodules.vtkInteractionWidgets import vtkBoxWidget
+        from vtkmodules.vtkRenderingAnnotation import vtkAxesActor
+        from vtkmodules.vtkRenderingCore import vtkCellPicker
+
+        self.clear_mesh_transform()
+        self.mesh_box_visibility = {
+            name: self.surfaces[name].actor.GetVisibility() for name in names
+        }
+        for name in names:
+            self.surfaces[name].actor.SetVisibility(True)
+        box = vtkBoxWidget()
+        self.mesh_box = box
+        box.SetInteractor(self.plt.interactor)
+        box.SetCurrentRenderer(self.plt.renderer)
+        box.SetPlaceFactor(1)
+        box.SetTranslationEnabled(not rotate)
+        box.SetRotationEnabled(rotate)
+        box.ScalingEnabledOff()
+        if not rotate:
+            self.mesh_drag_picker = vtkCellPicker()
+            self.mesh_drag_picker.PickFromListOn()
+            for name in names:
+                self.mesh_drag_picker.AddPickList(self.surfaces[name].actor)
+            self.mesh_drag_commit = on_commit
+        bounds = tuple(v for pair in zip(minimum, maximum) for v in pair)
+        box.PlaceWidget(*bounds)
+        if rotate:
+            axes = vtkAxesActor()
+            axes.SetPosition(*((minimum + maximum) / 2))
+            length = max(float(np.max(maximum - minimum)) * 0.3, 0.005)
+            axes.SetTotalLength(length, length, length)
+            axes.PickableOff()
+            self.mesh_axes = axes
+            self.plt.renderer.AddActor(axes)
+
+        def transformed(widget, _event):
+            transform = vtkTransform()
+            widget.GetTransform(transform)
+            for name in names:
+                self.surfaces[name].actor.SetUserMatrix(transform.GetMatrix())
+            self.render()
+
+        def finished(widget, _event):
+            transform = vtkTransform()
+            widget.GetTransform(transform)
+            matrix = transform.GetMatrix()
+            delta = np.array(
+                [[matrix.GetElement(i, j) for j in range(4)] for i in range(4)]
+            )
+
+            def commit():
+                if self.mesh_box is box:
+                    on_commit(delta)
+
+            QTimer.singleShot(0, commit)
+
+        box.AddObserver("InteractionEvent", transformed)
+        box.AddObserver("EndInteractionEvent", finished)
+        box.On()
+        self.render()
 
     def set_normal_orientation(self, visible):
         self.normal_orientation = bool(visible)
@@ -409,6 +497,8 @@ class Viewport:
     def _on_click(self, event):
         from vedo import Sphere
 
+        if self.mesh_box is not None:
+            return
         name = getattr(event.actor, "name", None)
         self.press2d = event.picked2d
         if self.target_surface is not None:
@@ -426,6 +516,8 @@ class Viewport:
         # a click on empty space or a tissue clears the selection, target
         # picking uses the clicks itself
         press, self.press2d = self.press2d, None
+        if self.mesh_box is not None:
+            return
         if press is None or self.target_surface:
             return
         event = self.plt.fill_event(pos=self.plt.interactor.GetEventPosition())
@@ -460,11 +552,14 @@ class Viewport:
         kind = event.type()
         if kind == QEvent.Wheel:
             return self._on_wheel(event)
+        if self.mesh_box is not None:
+            return self._on_mesh_mouse(event)
         if self.plane_grab is not None:
             return self._on_plane_mouse(event)
         if kind == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
             if self.target_surface is not None or self.point_pick:
                 return False
+
             x, y = self._display(event)
             if self._grab_handle(x, y):
                 return True
@@ -497,6 +592,65 @@ class Viewport:
             if self.drag_key is not None and self.on_drag_end:
                 self.on_drag_end()
             self.grab = self.drag_key = None
+            return True
+        return False
+
+    def _on_mesh_mouse(self, event):
+        from PySide6.QtCore import QTimer
+        from vtkmodules.vtkCommonMath import vtkMatrix4x4
+
+        kind = event.type()
+        if (
+            self.mesh_drag is None
+            and self.mesh_drag_picker is not None
+            and kind == QEvent.MouseButtonPress
+            and event.button() == Qt.LeftButton
+        ):
+            x, y = self._display(event)
+            renderer = self.plt.renderer
+            if not self.mesh_drag_picker.Pick(x, y, 0, renderer):
+                return False
+            point = self.mesh_drag_picker.GetPickPosition()
+            renderer.SetWorldPoint(*point, 1)
+            renderer.WorldToDisplay()
+            depth = renderer.GetDisplayPoint()[2]
+            self.mesh_drag = (np.array(point), depth, (x, y))
+            return True
+        if self.mesh_drag is None:
+            return False
+        if kind == QEvent.MouseMove:
+            start, depth, _ = self.mesh_drag
+            x, y = self._display(event)
+            renderer = self.plt.renderer
+            renderer.SetDisplayPoint(x, y, depth)
+            renderer.DisplayToWorld()
+            world = np.array(renderer.GetWorldPoint())
+            if world[3] == 0:
+                return True
+            delta = world[:3] / world[3] - start
+            matrix = vtkMatrix4x4()
+            for i in range(3):
+                matrix.SetElement(i, 3, delta[i])
+            for name in self.mesh_box_visibility:
+                self.surfaces[name].actor.SetUserMatrix(matrix)
+            self.render()
+            return True
+        if kind == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
+            start, depth, (x0, y0) = self.mesh_drag
+            self.mesh_drag = None
+            x, y = self._display(event)
+            delta = np.eye(4)
+            if abs(x - x0) + abs(y - y0) > CLICK_TOLERANCE:
+                renderer = self.plt.renderer
+                renderer.SetDisplayPoint(x, y, depth)
+                renderer.DisplayToWorld()
+                world = np.array(renderer.GetWorldPoint())
+                if world[3] != 0:
+                    delta[:3, 3] = world[:3] / world[3] - start
+            box, commit = self.mesh_box, self.mesh_drag_commit
+            QTimer.singleShot(
+                0, lambda: commit(delta) if self.mesh_box is box else None
+            )
             return True
         return False
 

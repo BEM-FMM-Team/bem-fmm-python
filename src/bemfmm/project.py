@@ -10,7 +10,7 @@ import yaml
 
 from bemfmm.conductivity import conductivity
 from bemfmm.lib import get_asset_path
-from bemfmm.model import HeadModel, read_index, write_index
+from bemfmm.model import HeadModel, read_index, validate_transforms, write_index
 
 PROJECT_FILE = "project.yaml"
 PROJECT_VERSION = 1
@@ -51,6 +51,8 @@ class Project:
     deduplicate_interfaces: bool = False
     tissue_colors: dict[str, list[float] | str] = field(default_factory=dict)
     smooth_nonmanifold: bool = False
+    transforms: dict[str, list[list[float]]] = field(default_factory=dict)
+    tissue_groups: dict[str, list[str]] = field(default_factory=dict)
 
     def __post_init__(self):
         self.root = Path(self.root).resolve()
@@ -104,6 +106,7 @@ class Project:
             deduplicate_interfaces=self.deduplicate_interfaces,
             tissue_colors=self.tissue_colors,
             smooth_nonmanifold=self.smooth_nonmanifold,
+            transforms=self.transforms,
         )
 
     def to_dict(self):
@@ -121,6 +124,10 @@ class Project:
             data["tissue_colors"] = self.tissue_colors
         if self.smooth_nonmanifold:
             data["smooth_nonmanifold"] = True
+        if self.transforms:
+            data["transforms"] = self.transforms
+        if self.tissue_groups:
+            data["tissue_groups"] = self.tissue_groups
         return data
 
     def save(self):
@@ -169,6 +176,8 @@ class Project:
         deduplicate_interfaces = data.get("deduplicate_interfaces", False)
         tissue_colors = data.get("tissue_colors", {})
         smooth_nonmanifold = data.get("smooth_nonmanifold", False)
+        transforms = data.get("transforms", {})
+        tissue_groups = data.get("tissue_groups", {})
         if tissue_colors is None:
             tissue_colors = {}
         if not isinstance(flip_xy, bool):
@@ -179,6 +188,19 @@ class Project:
             )
         if not isinstance(smooth_nonmanifold, bool):
             raise ValueError("smooth_nonmanifold in project.yaml must be true or false")
+        if not isinstance(transforms, dict):
+            raise ValueError("transforms in project.yaml must be a mapping")
+        transforms = validate_transforms(transforms)
+        if not isinstance(tissue_groups, dict) or any(
+            not isinstance(name, str)
+            or not name.strip()
+            or not isinstance(members, list)
+            or not members
+            or any(not isinstance(member, str) or not member for member in members)
+            or len(set(members)) != len(members)
+            for name, members in tissue_groups.items()
+        ):
+            raise ValueError("tissue_groups must map nonempty names to tissue lists")
         valid_color = lambda color: (
             isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color)
         ) or (
@@ -207,6 +229,8 @@ class Project:
             deduplicate_interfaces=deduplicate_interfaces,
             tissue_colors=tissue_colors,
             smooth_nonmanifold=smooth_nonmanifold,
+            transforms=transforms,
+            tissue_groups=tissue_groups,
         )
 
 
@@ -281,18 +305,46 @@ def nest_surfaces(paths):
     return shells, problems
 
 
-def new_project(folder, meshes, name="", skin=""):
+def new_project(
+    folder, meshes, name="", skin="", shared_interfaces=False, smooth_nonmanifold=False
+):
     """
-    A project in folder from closed surfaces: the meshes are copied into it
-    and the tissue index is made by nest_surfaces. skin defaults to the
-    largest tissue with FreeSpace outside. Returns the project and the
-    problems found in the surfaces
+    Make a project from closed surfaces, nested by default. Shared-interface
+    models use FreeSpace for unmatched faces and require an explicit skin.
+    Returns the project and any surface problems.
     """
     folder = Path(folder)
     for file in (PROJECT_FILE, INDEX_FILE):
         if (folder / file).exists():
             raise FileExistsError(f"{folder / file} already exists")
-    shells, problems = nest_surfaces(meshes)
+    if shared_interfaces:
+        import vedo
+
+        paths = [Path(path) for path in meshes]
+        names = [tissue_name(path) for path in paths]
+        if not paths:
+            raise ValueError("Select at least one surface")
+        if len(set(names)) != len(names):
+            raise ValueError("Two surfaces have the same name: " + ", ".join(names))
+        if skin not in names:
+            raise ValueError("Select a skin tissue from the surfaces")
+        shells = {
+            name: (conductivity(name), "FreeSpace", path)
+            for name, path in zip(names, paths)
+        }
+        problems = []
+        largest = 0.0
+        for tissue, path in zip(names, paths):
+            mesh = vedo.Mesh(str(path))
+            if not mesh.is_closed():
+                problems.append(f"{tissue} is not a closed surface")
+            if signed_volume(mesh) < 0:
+                problems.append(f"The normals of {tissue} point inward")
+            largest = max(largest, np.ptp(mesh.vertices, axis=0).max())
+        if largest < 1:
+            problems.append("The surfaces are under 1 mm across, they must be in mm")
+    else:
+        shells, problems = nest_surfaces(meshes)
 
     folder.mkdir(parents=True, exist_ok=True)
     copied = {}
@@ -309,7 +361,13 @@ def new_project(folder, meshes, name="", skin=""):
         skin = next(
             t for t, (_, outside, _) in copied.items() if outside == "FreeSpace"
         )
-    project = Project(folder, name=name, skin=skin)
+    project = Project(
+        folder,
+        name=name,
+        skin=skin,
+        deduplicate_interfaces=shared_interfaces,
+        smooth_nonmanifold=smooth_nonmanifold,
+    )
     project.save()
     return project, problems
 
@@ -344,6 +402,13 @@ def copy_project(project, folder, name=""):
         deduplicate_interfaces=project.deduplicate_interfaces,
         tissue_colors=dict(project.tissue_colors),
         smooth_nonmanifold=project.smooth_nonmanifold,
+        transforms={
+            name: [row[:] for row in matrix]
+            for name, matrix in project.transforms.items()
+        },
+        tissue_groups={
+            name: members[:] for name, members in project.tissue_groups.items()
+        },
     )
     copy.save()
     return copy
