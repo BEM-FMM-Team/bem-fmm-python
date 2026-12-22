@@ -7,6 +7,7 @@ from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal
 STAGES = {
     "imprint": "Imprinting electrodes",
     "neighbors": "Neighbor integrals",
+    "potential_neighbors": "Potential integrals",
     "rhs": "Coil fields",
     "solve": "Solving",
     "fields": "Computing fields",

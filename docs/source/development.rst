@@ -34,8 +34,10 @@ TES on the head as it is, with each facet split in 4 and split in 16. Every
 run is its own process, so its peak memory is its own, and the runs are kept
 in ``benchmark-NAME.jsonl``. A stopped benchmark carries on where it was when
 started again, and it ends with a table of median step times, iterations and
-peak memory. On a machine with 64 GB or less, a case whose predicted peak
-memory is more than the RAM is skipped instead of run. ``scripts/benchmark.command`` (macOS, Linux) and
+peak memory, and a second table with the peak memory of every step. The jsonl
+also has what each step still holds at its end. On a machine with 64 GB or
+less, a case whose predicted peak memory is more than the RAM is skipped
+instead of run. ``scripts/benchmark.command`` (macOS, Linux) and
 ``scripts/benchmark.bat`` (Windows) start it with the ``.venv`` of the run
 scripts, ``scripts/turing-benchmark.sbatch`` runs it on a whole Turing node,
 and ``table`` puts the files of every machine in one table and csv::

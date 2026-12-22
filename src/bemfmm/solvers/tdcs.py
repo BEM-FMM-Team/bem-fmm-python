@@ -318,6 +318,7 @@ def solve(
     print(f"{options.num_neighbors} Neighbors Integrals: {timings['neighbors']:.3f}s")
 
     start = perf_counter()
+    report(progress, "potential_neighbors")
     PC = potential_neighbor_ints(
         P, t, normals, center, area, indexe, options.num_neighbors_p, options.gauss
     )

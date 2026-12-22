@@ -1,7 +1,7 @@
 """
 Times every solver preset for TMS and TES on a model at three mesh sizes
 (as loaded, each facet split in 4, and in 16) and keeps the step times,
-iterations and peak memory of every run
+iterations and peak memory of every run, and the memory of every step
 
     python scripts/paper_benchmark.py run --machine ECE-93
     python scripts/paper_benchmark.py run --machine MAC --refine 0 --refine 1
@@ -19,7 +19,7 @@ run, or starts from MEMORY_GUESS. --index points at another model for a
 quick check of the setup, under another machine name, since the coil and
 electrodes are placed for the bundled head. run ends with the table of its
 machine, table prints it for any number of files and can write the same
-numbers as csv
+numbers as csv, with the peak memory of every step where the runs have it
 """
 
 import csv
@@ -69,6 +69,8 @@ STEPS = {
 # 1:4 on ARC-11 (windows, peak working set) to within 20%. The potential
 # integrals are freed before the peak, so they add nothing
 MEMORY_GUESS = {"tms": (150, 4.7, 0.015, 0), "tdcs": (0, 6.5, 0.062, 0)}
+
+SAMPLER = Path(__file__).with_name("sample_memory.py")
 
 # exit code of a case that was not run since it would not fit in memory
 SKIPPED = 3
@@ -140,6 +142,48 @@ def predicted_peak(runs, mode, preset, facets, options):
     return base + facets * kb * 2**10
 
 
+class StepMemory:
+    """
+    Memory of this process per solver step: its peak, and what is still held
+    when the step ends. progress goes to the solver, a new stage ends the
+    step before it. The sampler is a process of its own since lfmm3d holds
+    the GIL, a thread here would stand still during the whole call
+    """
+
+    def __init__(self, step):
+        self.steps = {}
+        self.step = step
+        self.process_peak = peak_ram()
+        self.sampler = subprocess.Popen(
+            [sys.executable, str(SAMPLER), str(os.getpid())],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+
+    def progress(self, stage, *_):
+        if stage != self.step:
+            self.end_step()
+            self.step = stage
+
+    def end_step(self):
+        self.sampler.stdin.write("\n")
+        self.sampler.stdin.flush()
+        peak, end = map(int, self.sampler.stdout.readline().split())
+        # the os keeps the exact peak of the whole process, so a step that
+        # raised it peaked there. The others only have the samples
+        process_peak = peak_ram()
+        if process_peak > self.process_peak:
+            peak = self.process_peak = process_peak
+        self.steps[self.step] = {"peak": peak, "end": end}
+
+    def finish(self):
+        self.end_step()
+        self.sampler.stdin.close()
+        self.sampler.wait()
+        return self.steps
+
+
 def append(path, record):
     with open(path, "a") as f:
         f.write(json.dumps(record) + "\n")
@@ -156,6 +200,7 @@ def case(
     index: Path = None,
 ):
     """One run, appended to OUT. run calls this in a new process"""
+    memory = StepMemory("load")
     start = perf_counter()
     model = refined(HeadModel.load(index or default_index(), verbose=False), refine)
     load = perf_counter() - start
@@ -179,9 +224,10 @@ def case(
         raise SystemExit(SKIPPED)
 
     if mode == "tms":
-        result = tms.solve(model, [default_coil()], options)
+        result = tms.solve(model, [default_coil()], options, memory.progress)
     else:
-        result = tdcs.solve(model, tdcs.default_electrodes(), options)
+        result = tdcs.solve(model, tdcs.default_electrodes(), options, memory.progress)
+    step_memory = memory.finish()
 
     timings = {"load": load, **result.info["timings"]}
     append(
@@ -195,6 +241,7 @@ def case(
             "relres": float(result.info["relres"]),
             "timings": timings,
             "peak_ram": peak_ram(),
+            "memory": step_memory,
             "predicted_peak": need,
             "host": machine(),
         },
@@ -286,7 +333,8 @@ def rows(runs):
     """
     One row per machine, mode, preset and mesh with the median over its
     repeats, times in seconds and memory in MB. Failed cases keep their
-    status and no numbers
+    status and no numbers, runs from before the memory of every step was
+    kept have no peak_mb_<step>
     """
     groups = {}
     for r in runs:
@@ -318,12 +366,21 @@ def rows(runs):
                 },
                 "total": seconds(statistics.median(totals)),
                 "total_sd": seconds(statistics.stdev(totals) if len(totals) > 1 else 0),
-                "peak_mb": round(
-                    statistics.median(r["peak_ram"] for r in ok) / 2**20, 1
-                ),
+                "peak_mb": median_mb(r["peak_ram"] for r in ok),
             }
+            sampled = [r["memory"] for r in ok if "memory" in r]
+            if sampled:
+                row |= {
+                    f"peak_mb_{step}": median_mb(m[step]["peak"] for m in sampled)
+                    for step in STEPS
+                    if step in sampled[0]
+                }
         out.append(row)
     return out
+
+
+def median_mb(values):
+    return round(statistics.median(values) / 2**20, 1)
 
 
 def seconds(value):
@@ -343,7 +400,8 @@ def print_table(runs):
     header = ["machine", "mode", "preset", "mesh", "facets", "runs", "iters", "relres"]
     header += list(STEPS.values()) + ["total", "sd", "peak MB"]
     lines = [header]
-    for row in rows(runs):
+    found = rows(runs)
+    for row in found:
         line = [row["machine"], row["mode"], row["preset"], row["mesh"]]
         if row["status"] != "ok":
             lines.append(line + [row["status"]])
@@ -354,10 +412,25 @@ def print_table(runs):
         line += [minutes(row["total"]), minutes(row["total_sd"])]
         lines.append(line + [f"{row['peak_mb']:,.0f}"])
 
+    print("times are medians in minutes:seconds, solver steps only")
+    print_columns(lines)
+
+    lines = [header[:4] + list(STEPS.values())]
+    for row in found:
+        peaks = [row.get(f"peak_mb_{step}") for step in STEPS]
+        if any(peaks):
+            line = [row["machine"], row["mode"], row["preset"], row["mesh"]]
+            lines.append(line + ["-" if p is None else f"{p:,.0f}" for p in peaks])
+    if len(lines) > 1:
+        print("\npeak MB in every step, medians")
+        print_columns(lines)
+
+
+def print_columns(lines):
     # a failed row only has its status after the mesh
+    header = lines[0]
     full = [line for line in lines if len(line) == len(header)]
     widths = [max(len(line[i]) for line in full) for i in range(len(header))]
-    print("times are medians in minutes:seconds, solver steps only")
     for line in lines:
         print("  ".join(cell.rjust(w) for cell, w in zip(line, widths)))
 
@@ -378,6 +451,7 @@ def table(
         found = rows(runs)
         fields = ["machine", "mode", "preset", "mesh", "status", "facets", "runs"]
         fields += ["iterations", "relres", *STEPS, "total", "total_sd", "peak_mb"]
+        fields += [f"peak_mb_{step}" for step in STEPS]
         with open(csv_path, "w", newline="") as f:
             writer = csv.DictWriter(f, fields)
             writer.writeheader()
