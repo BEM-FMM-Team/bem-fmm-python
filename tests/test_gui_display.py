@@ -194,6 +194,7 @@ def test_incident_preview_keeps_one_worker_and_reuses_field(tmp_path, app):
 
     class Controller(QObject):
         incident_field_active = MainWindow.incident_field_active
+        preview_possible = MainWindow.preview_possible
         incident_drag_deferred = MainWindow.incident_drag_deferred
         request_incident_field = MainWindow.request_incident_field
         incident_current = MainWindow.incident_current

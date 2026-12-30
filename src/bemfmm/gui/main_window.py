@@ -55,6 +55,7 @@ from bemfmm.plot.slice import LOG_FACTOR, load_slices
 from bemfmm.project import Project, copy_project
 from bemfmm.results import FIELD_LABELS, Result, package_version
 from bemfmm.scene import Scene
+from bemfmm.solvers.live import PRECISIONS
 from bemfmm.solvers.presets import SOLVER_PRESETS
 
 from . import plots, theme
@@ -79,6 +80,7 @@ from .field_display import (
     selected_result_values,
 )
 from .incident_worker import DONE, coil_arrays, same_coils, save_coils, save_model
+from .live_field import LiveField
 from .plots import PlotPanel
 from .settings import Settings
 from .solve_runner import STAGES, SolveRunner
@@ -239,6 +241,11 @@ class MainWindow(QMainWindow):
         self.incident_timer = QTimer(self)
         self.incident_timer.setSingleShot(True)
         self.incident_timer.timeout.connect(self.start_incident_field)
+        self.live = LiveField(self.temp_dir, self)
+        self.live.field.connect(self.live_field_arrived)
+        self.live.failed.connect(self.live_failed)
+        self.live_hidden = None  # tissues shown before the live field
+        self.live_limits = None  # color range held while coils move
         self.result_tissue = "gm"  # tissue results open on, the last one picked
         self.result_tissue_controls = {}
         self.solver_mode = None  # mode the solver boxes currently hold
@@ -258,7 +265,7 @@ class MainWindow(QMainWindow):
         self.viewport.on_point = self.plane_point_picked
 
         self.stim = Stimulation(self.viewport)
-        self.stim.on_coils_changed = self.request_incident_field
+        self.stim.on_coils_changed = self.update_previews
         self.runner = SolveRunner(self)
         self.runner.progress.connect(self.solve_progress)
         self.runner.output.connect(self.solve_output)
@@ -373,6 +380,9 @@ class MainWindow(QMainWindow):
             ui.coilTypeCombo.addItem(f"template: {name}", f"template: {name}")
         ui.coilTypeCombo.addItem(OTHER_TEMPLATE, OTHER_TEMPLATE)
 
+        ui.livePrecision.addItems(PRECISIONS)
+        ui.livePrecision.setCurrentText("Balanced")
+
         header = ui.tissueTable.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -484,11 +494,15 @@ class MainWindow(QMainWindow):
         ui.coilDistance.valueChanged.connect(self.coil_distance_edited)
         ui.coilDIdt.valueChanged.connect(self.coil_dIdt_edited)
         ui.coilDisplayButton.clicked.connect(self.show_tissue_display)
-        ui.incidentFieldCheck.toggled.connect(self.request_incident_field)
+        ui.incidentFieldCheck.toggled.connect(self.incident_field_toggled)
         ui.incidentColormap.currentTextChanged.connect(
             self.viewport.set_incident_colormap
         )
         ui.incidentFieldCheck.setEnabled(self.viewport.available)
+        ui.liveFieldCheck.toggled.connect(self.live_field_toggled)
+        ui.liveFieldCheck.setEnabled(self.viewport.available)
+        ui.livePrecision.currentIndexChanged.connect(self.request_live_field)
+        ui.liveHoldColors.toggled.connect(self.live_hold_toggled)
         ui.autoOrientButton.clicked.connect(self.auto_orient)
         ui.flipButton.clicked.connect(self.flip_coil)
         ui.aimButton.toggled.connect(self.aim_toggled)
@@ -700,6 +714,7 @@ class MainWindow(QMainWindow):
 
     def apply_model(self, index_path):
         start = datetime.now()
+        self.ui.liveFieldCheck.setChecked(False)
         heights = self.coil_heights() if self.model is not None else {}
         try:
             with busy():
@@ -1043,12 +1058,15 @@ class MainWindow(QMainWindow):
 
     def apply_display(self):
         self.apply_surface_styles()
-        self.request_incident_field()
+        self.update_previews()
 
     def incident_field_active(self):
+        return self.ui.incidentFieldCheck.isChecked() and self.preview_possible()
+
+    def preview_possible(self):
+        # one of the previews can be drawn over the visible tissues
         return (
             self.viewport.available
-            and self.ui.incidentFieldCheck.isChecked()
             and self.tms
             and self.model is not None
             and bool(self.stim.coils)
@@ -1063,10 +1081,17 @@ class MainWindow(QMainWindow):
             and not self.settings["incident_live_drag"]
         )
 
+    def update_previews(self, *_):
+        self.request_incident_field()
+        self.request_live_field()
+
     def request_incident_field(self, *_):
         if not self.incident_field_active():
             self.incident_timer.stop()
             self.stop_incident_worker()
+            if self.ui.liveFieldCheck.isChecked():
+                # its field is on the surfaces
+                return
             if self.viewport.clear_incident_field():
                 self.viewport.render()
             if self.statusBar().currentMessage() in (
@@ -1207,6 +1232,87 @@ class MainWindow(QMainWindow):
         if not current:
             self.incident_timer.start(0)
 
+    def incident_field_toggled(self, checked):
+        # both color the same surfaces
+        if checked:
+            self.ui.liveFieldCheck.setChecked(False)
+        self.update_previews()
+
+    # live total field
+    def live_field_toggled(self, checked):
+        ui = self.ui
+        ui.liveStatus.setVisible(checked)
+        if checked:
+            ui.incidentFieldCheck.setChecked(False)
+            # the skin would hide what the coil does to the brain
+            self.live_hidden = [
+                n for n, (box, _) in self.display.items() if box.isChecked()
+            ]
+            self.show_tissues([self.live_tissue()])
+        else:
+            self.live.stop()
+            self.live_limits = None
+            self.viewport.clear_incident_field()
+            ui.liveHoldColors.setChecked(False)
+            self.show_tissues(self.live_hidden)
+        self.update_previews()
+
+    def live_tissue(self):
+        for name in (self.result_tissue, "gm", "Cerebrum_grey_matter"):
+            if name in self.display:
+                return name
+        return self.ui.targetCombo.currentText()
+
+    def show_tissues(self, names):
+        for name, (box, _) in self.display.items():
+            box.setChecked(name in names)
+
+    def live_field_active(self):
+        return self.ui.liveFieldCheck.isChecked() and self.preview_possible()
+
+    def request_live_field(self, *_):
+        if not self.ui.liveFieldCheck.isChecked():
+            return
+        if not self.live_field_active():
+            if self.viewport.clear_incident_field():
+                self.viewport.render()
+            self.ui.liveStatus.setText("" if self.stim.coils else "Add a coil")
+            return
+        if self.live.model is not self.model:
+            self.ui.liveStatus.setText("Preparing the model, once for each model")
+        self.live.show(
+            self.model,
+            self.stim.coils.values(),
+            self.ui.livePrecision.currentText(),
+        )
+
+    def live_field_arrived(self, field, info):
+        if not self.live_field_active():
+            return
+        values = {
+            name: field[self.model.facets(name)]
+            for name, (checkbox, _) in self.display.items()
+            if checkbox.isChecked()
+        }
+        self.live_limits = self.viewport.show_incident_field(
+            values,
+            "Total E-field (V/m)",
+            self.live_limits if self.ui.liveHoldColors.isChecked() else None,
+        )
+        text = f"{info['seconds']:.1f} s, residual {info['residual']:.1e}"
+        if not info["done"]:
+            text += ", refining"
+        self.ui.liveStatus.setText(text)
+
+    def live_hold_toggled(self, *_):
+        # letting go of the range colors the last field anew
+        if self.live_field_active():
+            self.request_live_field()
+
+    def live_failed(self, message):
+        self.ui.liveFieldCheck.setChecked(False)
+        QMessageBox.warning(self, "Live E-field failed", message)
+
     # stimulation
     def set_mode(self, tms):
         # the gui is for one kind of study at a time, TMS or TES
@@ -1214,6 +1320,8 @@ class MainWindow(QMainWindow):
         mode = "tms" if tms else "tdcs"
         label = MODE_NAMES[mode]
         self.stop_modes()
+        if not tms:
+            ui.liveFieldCheck.setChecked(False)
 
         ui.stimStack.setCurrentWidget(ui.coilPage if tms else ui.electrodePage)
         ui.sideTabs.setTabText(
@@ -1247,7 +1355,7 @@ class MainWindow(QMainWindow):
         self.update_solve_summary()
         self.update_title()
         self.show_mode_result(mode)
-        self.request_incident_field()
+        self.update_previews()
 
     def show_mode_result(self, mode):
         # each mode shows its own last result, or none
@@ -1336,7 +1444,7 @@ class MainWindow(QMainWindow):
         name = self.surface
         self.stim.set_surface(*self.placement_surface(name))
         self.viewport.set_pick_surface(name)
-        if name in self.display:
+        if name in self.display and not self.ui.liveFieldCheck.isChecked():
             self.display[name][0].setChecked(True)
         self.align_changed()
 
@@ -1615,7 +1723,7 @@ class MainWindow(QMainWindow):
         self.begin_edit(f"coil:{id}")
         # shown in A/us, stored in A/s
         self.stim.coils[id].dIdt = self.ui.coilDIdt.value() * 1e6
-        self.request_incident_field()
+        self.update_previews()
 
     def auto_orient(self):
         id = self.current_id(self.ui.coilList)
@@ -1850,7 +1958,7 @@ class MainWindow(QMainWindow):
         if self.incident_coil_dragging:
             self.stim.begin_coil_drag(self.viewport.drag_key.split(":", 1)[1])
         if self.incident_drag_deferred():
-            self.request_incident_field()
+            self.update_previews()
         self.ui.coilEditor.setEnabled(False)
         self.ui.electrodeEditor.setEnabled(False)
 
@@ -1874,7 +1982,7 @@ class MainWindow(QMainWindow):
         self.refresh_coil_editor()
         self.refresh_electrode_editor()
         if deferred:
-            self.request_incident_field()
+            self.update_previews()
 
     # planes
     def set_model_box(self, low, high):
@@ -2619,7 +2727,7 @@ class MainWindow(QMainWindow):
         if mode != self.mode:
             # set_mode finds this result already shown
             (ui.actionModeTMS if mode == "tms" else ui.actionModeTDCS).setChecked(True)
-        self.request_incident_field()
+        self.update_previews()
         return True
 
     def clear_result(self):
@@ -2661,7 +2769,7 @@ class MainWindow(QMainWindow):
         self.update_slice_info()
         for panel in self.plots.values():
             panel.refresh()
-        self.request_incident_field()
+        self.update_previews()
 
     def result_values(self):
         name = self.ui.resultField.currentData()
@@ -2827,7 +2935,7 @@ class MainWindow(QMainWindow):
             self.apply_display()
             self.field_drawn = False
             self.show_items()
-        self.request_incident_field()
+        self.update_previews()
 
     # result tabs
     def draw_convergence(self, figure):
@@ -3094,7 +3202,7 @@ class MainWindow(QMainWindow):
         self.ui.outputDir.setText(self.output_dir())
         self.ui.computeSlices.setChecked(self.settings["slices"])
         if self.settings["incident_live_drag"] != live_drag:
-            self.request_incident_field()
+            self.update_previews()
         new_skin = self.settings["skin"]
         if new_skin != skin and self.model is not None and new_skin in self.model.names:
             for combo in (
@@ -3161,6 +3269,7 @@ class MainWindow(QMainWindow):
             panel.dock()
         self.incident_timer.stop()
         self.stop_incident_worker()
+        self.live.stop()
         self.viewport.close()
         shutil.rmtree(self.temp_dir, ignore_errors=True)
         event.accept()

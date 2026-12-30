@@ -499,6 +499,32 @@ class Ui_MainWindow(object):
 
         self.coilPageLayout.addLayout(self.incidentFieldLayout)
 
+        self.liveFieldLayout = QHBoxLayout()
+        self.liveFieldLayout.setObjectName("liveFieldLayout")
+        self.liveFieldCheck = QCheckBox(self.coilPage)
+        self.liveFieldCheck.setObjectName("liveFieldCheck")
+
+        self.liveFieldLayout.addWidget(self.liveFieldCheck)
+
+        self.livePrecision = QComboBox(self.coilPage)
+        self.livePrecision.setObjectName("livePrecision")
+
+        self.liveFieldLayout.addWidget(self.livePrecision)
+
+        self.liveHoldColors = QCheckBox(self.coilPage)
+        self.liveHoldColors.setObjectName("liveHoldColors")
+
+        self.liveFieldLayout.addWidget(self.liveHoldColors)
+
+        self.coilPageLayout.addLayout(self.liveFieldLayout)
+
+        self.liveStatus = QLabel(self.coilPage)
+        self.liveStatus.setObjectName("liveStatus")
+        self.liveStatus.setVisible(False)
+        self.liveStatus.setWordWrap(True)
+
+        self.coilPageLayout.addWidget(self.liveStatus)
+
         self.coilEditor = QGroupBox(self.coilPage)
         self.coilEditor.setObjectName("coilEditor")
         self.coilEditor.setEnabled(False)
@@ -2254,6 +2280,39 @@ class Ui_MainWindow(object):
             6, QCoreApplication.translate("MainWindow", "RdBu_r", None)
         )
 
+        # if QT_CONFIG(tooltip)
+        self.liveFieldCheck.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Solve for the total electric field again whenever a coil moves, also while it is dragged. Starts on gray matter, Tissue display shows others. Run TMS gives the values to report",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.liveFieldCheck.setText(
+            QCoreApplication.translate("MainWindow", "Live total E-field", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.livePrecision.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "How far every coil position is solved. The first picture is the same, higher precisions refine it for longer once the coil rests",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        # if QT_CONFIG(tooltip)
+        self.liveHoldColors.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Keep the color range as it is now, so coil positions can be compared",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.liveHoldColors.setText(
+            QCoreApplication.translate("MainWindow", "Hold colors", None)
+        )
         self.coilEditor.setTitle(
             QCoreApplication.translate("MainWindow", "Selected coil", None)
         )

@@ -520,6 +520,47 @@
               </layout>
              </item>
              <item>
+              <layout class="QHBoxLayout" name="liveFieldLayout">
+               <item>
+                <widget class="QCheckBox" name="liveFieldCheck">
+                 <property name="toolTip">
+                  <string>Solve for the total electric field again whenever a coil moves, also while it is dragged. Starts on gray matter, Tissue display shows others. Run TMS gives the values to report</string>
+                 </property>
+                 <property name="text">
+                  <string>Live total E-field</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QComboBox" name="livePrecision">
+                 <property name="toolTip">
+                  <string>How far every coil position is solved. The first picture is the same, higher precisions refine it for longer once the coil rests</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QCheckBox" name="liveHoldColors">
+                 <property name="toolTip">
+                  <string>Keep the color range as it is now, so coil positions can be compared</string>
+                 </property>
+                 <property name="text">
+                  <string>Hold colors</string>
+                 </property>
+                </widget>
+               </item>
+              </layout>
+             </item>
+             <item>
+              <widget class="QLabel" name="liveStatus">
+               <property name="visible">
+                <bool>false</bool>
+               </property>
+               <property name="wordWrap">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+             <item>
               <widget class="QGroupBox" name="coilEditor">
                <property name="enabled">
                 <bool>false</bool>

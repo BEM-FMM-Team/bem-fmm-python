@@ -110,6 +110,7 @@ class Viewport:
         self.incident_values = {}
         self.incident_bar = None
         self.incident_cmap = "viridis"
+        self.incident_look = ()  # title and color range of the values
         self.size = 0.2
 
         self.picker = vtkCellPicker()
@@ -230,7 +231,7 @@ class Viewport:
         self.normal_orientation = bool(visible)
         self._apply_normal_orientation()
         if self.incident_values:
-            self.show_incident_field(self.incident_values)
+            self.show_incident_field(self.incident_values, *self.incident_look)
         self.render()
 
     def _apply_normal_orientation(self):
@@ -609,28 +610,35 @@ class Viewport:
     def set_incident_colormap(self, cmap):
         self.incident_cmap = cmap
         if self.incident_values:
-            self.show_incident_field(self.incident_values)
+            self.show_incident_field(self.incident_values, *self.incident_look)
 
-    def show_incident_field(self, values):
+    def show_incident_field(self, values, title="Incident E-field (V/m)", limits=None):
+        """
+        Colors the surfaces by the field on their facets, with the color range
+        in limits or one that fits the values. Returns the range
+        """
         from vedo import ScalarBar
 
         self.clear_incident_field()
         if not values:
             self.render()
-            return
-        combined = np.concatenate(list(values.values()))
-        low, high = np.percentile(combined, [0.5, 99.5])
+            return limits
+        if limits is None:
+            limits = np.percentile(np.concatenate(list(values.values())), [0.5, 99.5])
+        low, high = limits
         self.incident_values = values
+        self.incident_look = (title, limits)
         for name, field in values.items():
             mesh = self.surfaces[name]
             mesh.celldata["incident_E"] = field
             mesh.cmap(self.incident_cmap, "incident_E", on="cells", vmin=low, vmax=high)
         mesh = self.surfaces[next(iter(values))]
         self.incident_bar = ScalarBar(
-            mesh, title="Incident E-field (V/m)", c=self.text_color, font_size=18
+            mesh, title=title, c=self.text_color, font_size=18
         )
         self.plt.add(self.incident_bar)
         self.render()
+        return limits
 
     def clear_incident_field(self):
         cleared = bool(self.incident_values) or self.incident_bar is not None

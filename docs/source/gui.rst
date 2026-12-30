@@ -148,6 +148,26 @@ the color range uses the 0.5th to 99.5th percentiles over the visible surfaces.
 The field is computed once for the whole model, so it matches the solver's
 incident field, and showing or hiding tissues does not recalculate it.
 
+**Live total E-field** solves for the field again whenever a coil moves, also
+while it is dragged, and shows its magnitude on the visible tissues, first on
+gray matter alone. The solver runs in the background and keeps what does not
+depend on the coils: the neighbor integrals, the FMM tree and the search
+directions of every position solved so far. A new position starts from the best
+combination of those, so the first picture is there after one coil field, and
+the closer the coil stays to where it has been, the better that picture is. The
+line below shows how long the current field took and its relative residual. The
+list sets how far a resting coil is refined:
+
+- **Fast**: relative residual 3e-2
+- **Balanced**: 1e-2
+- **Fine**: 1e-3, then the field is averaged over every facet like in a full
+  solve, which can take several seconds
+
+Fast and Balanced use the field at the facet centers, a few percent off on gray
+matter. **Hold colors** keeps the color range, to compare positions. Use **Run
+TMS** for the values to report. While it is on, the solver takes up to about 3 GB
+of memory on the bundled head.
+
 **Selected coil**
 
 - **Position** (mm) and **Rotation** (degrees, x y z) of the coil center
