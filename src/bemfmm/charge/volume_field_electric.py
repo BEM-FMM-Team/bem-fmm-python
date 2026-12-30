@@ -1,64 +1,39 @@
+from itertools import chain
+
 import numpy as np
 
 # pyrefly: ignore [missing-import]
-from cbemfmm import potint2
+from cbemfmm import volume_near_ints
 from scipy.spatial import cKDTree
 
 from bemfmm.charge.fmm3d import lfmm3d
 
+# points whose near facets are held at once, a head slice has about 300 each
+CHUNK = 20000
 
-def volume_field_electric(
-    Points, c, P, t, Center, Area, normals, R, prec, planeABCD=[]
-):
-    sources = Center.T
-    targ = Points.T
-    pgt = 2
-    charges = np.asarray(c).ravel() * np.asarray(Area).ravel()
-    U = lfmm3d(eps=prec, sources=sources, charges=charges, targets=targ, pgt=pgt)
+
+def volume_field_electric(Points, c, P, t, Center, Area, normals, R, prec):
+    """
+    E-field of the surface charges c at Points. The FMM takes every facet as a
+    point charge at its center, then the facets with their center within R mean
+    facet sizes of a point are replaced by their exact integrals. One call for
+    many points is much faster than many calls, the FMM goes over all facets
+    each time
+    """
+    c = np.ravel(c)
+    Area = np.ravel(Area)
+    U = lfmm3d(eps=prec, sources=Center.T, charges=c * Area, targets=Points.T, pgt=2)
     E = -U.gradtarg.T
 
-    Size = np.mean(np.sqrt(Area))
-
-    if len(planeABCD) == 0:
-        eligibleTriangles = np.arange(t.shape[0], dtype=np.int64)
-    else:
-        d1 = np.abs(
-            planeABCD[0] * Center[:, 0]
-            + planeABCD[1] * Center[:, 1]
-            + planeABCD[2] * Center[:, 2]
-            + planeABCD[3]
+    radius = R * np.mean(np.sqrt(Area))
+    tree = cKDTree(Center)
+    for start in range(0, len(Points), CHUNK):
+        points = Points[start : start + CHUNK]
+        near = tree.query_ball_point(points, radius, workers=-1)
+        ptr = np.zeros(len(points) + 1, dtype=np.int64)
+        np.cumsum([len(facets) for facets in near], out=ptr[1:])
+        idx = np.fromiter(chain.from_iterable(near), np.int64, ptr[-1])
+        E[start : start + CHUNK] += volume_near_ints(
+            points, ptr, idx, P, t, normals, Center, Area, c
         )
-        d2 = np.linalg.norm(planeABCD[:3])
-        d = d1 / d2
-        eligibleTriangles = np.where(d <= R * Size)[0]
-
-    tree = cKDTree(Points)
-    ineighborlocal = tree.query_ball_point(Center[eligibleTriangles, :], r=R * Size)
-
-    for j in range(len(eligibleTriangles)):
-        index = np.asarray(ineighborlocal[j], dtype=np.int64)
-        m = int(eligibleTriangles[j])
-
-        if index.size != 0:
-            # Far-field correction (subtraction of approximate dipole)
-            temp = Center[m, :] - Points[index, :]
-            DIST = np.sqrt(np.sum(temp * temp, axis=1))
-            I = Area[m] * temp / (DIST[:, None] ** 3)
-            E[index, :] = E[index, :] - (-c[m] * I / (4 * np.pi))
-
-            # Near-field correction (precise integration)
-            r1 = P[t[m, 0], :]
-            r2 = P[t[m, 1], :]
-            r3 = P[t[m, 2], :]
-
-            I = potint2(
-                np.atleast_2d(r1).astype(np.float64),
-                np.atleast_2d(r2).astype(np.float64),
-                np.atleast_2d(r3).astype(np.float64),
-                np.atleast_2d(normals[m, :]).astype(np.float64),
-                np.atleast_2d(Points[index, :]).astype(np.float64),
-            )
-
-            E[index, :] = E[index, :] + (-c[m] * I / (4 * np.pi))
-
     return E

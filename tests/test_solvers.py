@@ -6,12 +6,13 @@ are equally close. The solvers run without the cache
 """
 
 import dataclasses
+import importlib
 
 import numpy as np
 import pytest
 
 # pyrefly: ignore [missing-import]
-from cbemfmm import neighbor_ints_Pn
+from cbemfmm import neighbor_ints_Pn, potint2
 
 from bemfmm.charge import (
     potential_neighbor_ints,
@@ -164,6 +165,32 @@ def test_subdivided_field_is_the_direct_sum(sphere):
     np.testing.assert_allclose(
         E, np.einsum("ngx,g->nx", field.reshape(-1, G, 3), weights), atol=1e-8
     )
+
+
+def test_volume_field_replaces_near_facets(sphere, monkeypatch):
+    # with every facet near, only the exact integrals are left
+    module = importlib.import_module("bemfmm.charge.volume_field_electric")
+    monkeypatch.setattr(module, "CHUNK", 7)
+    m = slice(0, 300)
+    c = np.random.default_rng(0).normal(size=300)
+    points = sphere.center[:20] * np.linspace(0.9, 1.1, 20)[:, None]
+    E = volume_field_electric(
+        points,
+        c,
+        sphere.P,
+        sphere.t[m],
+        sphere.center[m],
+        sphere.area[m],
+        sphere.normals[m],
+        1e4,
+        1e-10,
+    )
+    exact = np.zeros((20, 3))
+    for charge, corners, normal in zip(c, sphere.P[sphere.t[m]], sphere.normals):
+        r1, r2, r3 = corners[:, None, :].astype(float)
+        normal = normal[None, :].astype(float)
+        exact -= charge / (4 * np.pi) * potint2(r1, r2, r3, normal, points)
+    np.testing.assert_allclose(E, exact, atol=1e-9 * np.abs(exact).max())
 
 
 @pytest.mark.slow

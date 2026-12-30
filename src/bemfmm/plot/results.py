@@ -40,24 +40,21 @@ def compute_slices(result: Result, planes, th_tissue="gm", coils=(), progress=No
     center = mesh_tricenter(result.P, result.t)
     area = mesh_areas(result.P, result.t)
 
-    slices = []
-    for i, plane in enumerate(planes):
-        if progress:
-            progress("slices", i, len(planes))
-        data = compute_efield_overlay(
-            P=result.P,
-            t=result.t,
-            centers=center,
-            area=area,
-            normals=result.normals,
-            c=result.fields["c"].reshape((-1, 1)),
-            plane=plane,
-            interface=result.interface,
-            coils=list(coils),
-            th1=np.nanmax(Emag),
-            th2=np.nanmin(Emag),
-        )
-        slices.append(data)
+    if progress:
+        progress("slices", 0, len(planes))
+    slices = compute_efield_overlay(
+        P=result.P,
+        t=result.t,
+        centers=center,
+        area=area,
+        normals=result.normals,
+        c=result.fields["c"],
+        planes=planes,
+        interface=result.interface,
+        coils=list(coils),
+        th1=np.nanmax(Emag),
+        th2=np.nanmin(Emag),
+    )
     if progress:
         progress("slices", len(planes), len(planes))
     return slices

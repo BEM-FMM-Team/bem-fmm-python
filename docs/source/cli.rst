@@ -86,8 +86,8 @@ come from the run's ``setup.json``, else the axis planes through the point where
 the coil axis meets the white matter (TMS) or through the origin (TES).
 
 The slices are saved next to the result as ``slices.npz`` and are shown by the
-gui and by ``bemfmm show``. They take a few seconds on the sphere and about a
-minute on the full head. TMS slices include the primary field of the coils.
+gui and by ``bemfmm show``. They take a few seconds on the sphere and about ten
+on the full head. TMS slices include the primary field of the coils.
 
 Projects
 --------

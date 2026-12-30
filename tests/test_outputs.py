@@ -12,7 +12,7 @@ from bemfmm.mesh import meshplaneint_axis_nonmanifold
 from bemfmm.model import HeadModel, sphere_index
 from bemfmm.my_types import EfieldSlice
 from bemfmm.planes import Plane, axis_planes, default_planes
-from bemfmm.plot.compute_efield_overlay import _ray_cast_inside
+from bemfmm.plot.compute_efield_overlay import _grid_inside
 from bemfmm.plot.results import coil_planes
 from bemfmm.plot.slice import (
     SLICE_ARRAYS,
@@ -163,8 +163,9 @@ def test_cut_through_mesh_edges():
     assert val == 0.0 and np.all(Pi[:, 2] == 0)
     assert len(edges) == 4
     assert np.all(np.bincount(edges.ravel()) == 2)
-    inside = _ray_cast_inside(np.array([[0.0, 0.0], [0.2, 0.3], [2.0, 0.0]]), Pi, edges)
-    assert list(inside) == [True, True, False]
+    u, v = np.array([0.0, 0.2, 2.0]), np.array([0.0, 0.3])
+    inside = _grid_inside(u, v, Pi[:, :2], edges)
+    assert list(inside) == [True, True, False] * 2
 
 
 def test_coil_planes_miss():
