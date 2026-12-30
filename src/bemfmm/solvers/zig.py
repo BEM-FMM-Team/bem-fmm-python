@@ -48,7 +48,7 @@ def _progress(progress, total):
     return forward
 
 
-def _wire(coils):
+def coil_wire(coils):
     centers, moments = [], []
     for coil in coils:
         P0 = coil.Pwire[coil.Ewire[:, 0]]
@@ -62,7 +62,7 @@ def solve_tms(model, coils, options, progress=None) -> Result:
     mesh = zbemfmm.Mesh(model.P, model.t, model.normals, model.condin, model.condout)
     s = zbemfmm.tms(
         mesh,
-        *_wire(coils),
+        *coil_wire(coils),
         _options(options, EPS_SOLVE_TMS),
         _progress(progress, options.iter),
     )
