@@ -52,23 +52,24 @@ from bemfmm.solvers.presets import SOLVER_PRESETS
 MODES = ["tms", "tdcs"]
 MODE_NAMES = {"tms": "TMS", "tdcs": "TES"}
 MESHES = {0: "1:1", 1: "1:4", 2: "1:16"}
-# solver steps of the table in the order they run, imprint and potential
-# integrals are tes only, coil (the incident field) tms only
+# solver steps of the table in the order they run, imprint is tes only. rhs is
+# the incident field of the coil or the LU of the electrode blocks. zbemfmm
+# computes the potential integrals together with the field integrals
 STEPS = {
     "imprint": "imprint",
     "neighbors": "E ints",
     "potential_neighbors": "phi ints",
-    "rhs": "coil",
+    "rhs": "rhs",
     "solve": "GMRES",
     "fields": "fields",
 }
 
 # first guess of a case's peak memory before this machine has run its
 # smaller meshes: MB, then KB per facet, per facet and neighbor integral,
-# per facet and potential integral. Fitted to the 36 head runs at 1:1 and
-# 1:4 on ARC-11 (windows, peak working set) to within 20%. The potential
-# integrals are freed before the peak, so they add nothing
-MEMORY_GUESS = {"tms": (150, 4.7, 0.015, 0), "tdcs": (0, 6.5, 0.062, 0)}
+# per facet and potential integral. Fitted to zbemfmm on the head at 1:1 on
+# Turing, 1:4 takes up to 16% less per facet and macos up to 1.5 times as
+# much. The potential integrals are part of the number per neighbor
+MEMORY_GUESS = {"tms": (0, 2.2, 0.0035, 0), "tdcs": (0, 2.4, 0.0235, 0)}
 
 SAMPLER = Path(__file__).with_name("sample_memory.py")
 

@@ -16,6 +16,7 @@ import os
 import platform
 import subprocess
 import sys
+from importlib.metadata import version
 from pathlib import Path
 from time import perf_counter
 
@@ -27,7 +28,7 @@ from bemfmm.coils import default_coil
 from bemfmm.electrode import Electrode
 from bemfmm.model import HeadModel, default_index, sphere_index
 from bemfmm.results import git_commit
-from bemfmm.solvers import tdcs, tms, uniform
+from bemfmm.solvers import tdcs, tms, uniform, zig
 
 SPHERE_ELECTRODES = [
     Electrode("E0", [0, 0, 0.042], 0.008, 1.0),
@@ -56,6 +57,7 @@ def machine():
         "OS": platform.platform(),
         "Python": platform.python_version(),
         "Commit": git_commit()[:10] or "not a git checkout",
+        "Solver": f"zbemfmm {version('zbemfmm')}" if zig.enabled() else "python",
         "OMP_NUM_THREADS": os.environ.get("OMP_NUM_THREADS", "not set"),
         "Cache": "off" if os.environ.get("BEMFMM_NO_CACHE") else "on",
     }

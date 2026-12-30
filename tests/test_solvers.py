@@ -2,7 +2,8 @@
 Regression tests on the four-layer sphere. The TMS reference numbers are of
 the charge after the low-pass filter. The tDCS ones come from the snap to the
 lowest facet index among ties, E0 and E1 sit on the poles where 8 skin facets
-are equally close. The solvers run without the cache
+are equally close. The solvers run without the cache. The references are of the
+solver in python, tests/test_zig.py has the solves on zbemfmm
 """
 
 import dataclasses
@@ -40,6 +41,11 @@ TDCS_CURRENTS = [
     3.540049697076225e-3,
 ]
 UNIFORM_NORM_C = 493.7848575424039
+
+
+@pytest.fixture(autouse=True)
+def solver_in_python(monkeypatch):
+    monkeypatch.setenv("BEMFMM_ZIG", "0")
 
 
 @pytest.mark.slow

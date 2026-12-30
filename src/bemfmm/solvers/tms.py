@@ -14,6 +14,7 @@ from bemfmm.mesh import mesh_neighbors
 from bemfmm.model import HeadModel
 from bemfmm.results import Result
 
+from . import zig
 from .common import (
     Progress,
     apply_contrast,
@@ -109,6 +110,8 @@ def solve(
     options = options or TMSOptions()
     if len(coils) == 0:
         raise ValueError("Place at least one coil")
+    if zig.enabled():
+        return zig.solve_tms(model, coils, options, progress)
     timings = {}
 
     start = perf_counter()

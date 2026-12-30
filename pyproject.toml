@@ -38,6 +38,8 @@ dependencies = [
     "fmm3dpyfast",
 
     "cbemfmm",
+    # the TMS and TES solves (bemfmm/solvers/zig.py)
+    "zbemfmm",
 ]
 
 [project.optional-dependencies]

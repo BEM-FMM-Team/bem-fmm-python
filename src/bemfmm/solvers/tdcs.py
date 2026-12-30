@@ -29,6 +29,7 @@ from bemfmm.mesh import (
 from bemfmm.model import HeadModel, facet_contrast
 from bemfmm.results import Result
 
+from . import zig
 from .common import (
     Progress,
     check_solution,
@@ -272,6 +273,8 @@ def solve(
     problem = montage_problem(electrodes)
     if problem:
         raise ValueError(problem)
+    if zig.enabled():
+        return zig.solve_tdcs(model, electrodes, options, progress)
     timings = {}
 
     names = [e.name for e in electrodes]
