@@ -39,7 +39,7 @@ dependencies = [
 
     "cbemfmm",
     # the TMS and TES solves (bemfmm/solvers/zig.py)
-    "zbemfmm",
+    "zbemfmm>=0.1.1",
 ]
 
 [project.optional-dependencies]
